@@ -1,3 +1,11 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
+    <img alt="AegisSentinel" src="assets/logo-light.svg" height="56">
+  </picture>
+</p>
+
 # AegisSentinel
 
 **LAN Asset Inventory, Rogue Device Detector & VLAN Segmentation Verifier**

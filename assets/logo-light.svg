@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 64" width="340" height="64" role="img" aria-label="AegisSentinel">
+  <path d="M32 6 L52 14.5 V29.5 C52 43.2 43.4 53.6 32 58 C20.6 53.6 12 43.2 12 29.5 V14.5 L32 6 Z" fill="#0F172A" stroke="#0EA5E9" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M22.5 41 L32 20 L41.5 41" fill="none" stroke="#F8FAFC" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="35.5" r="3.4" fill="#38BDF8"/>
+  <text x="76" y="41" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="28" letter-spacing="-0.5">
+    <tspan font-weight="700" fill="#0F172A">Aegis</tspan><tspan font-weight="500" fill="#0284C7">Sentinel</tspan>
+  </text>
+</svg>

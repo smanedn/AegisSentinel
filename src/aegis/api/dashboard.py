@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+LOGO_MARK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" role="img" aria-label="AegisSentinel">
+  <path d="M32 6 L52 14.5 V29.5 C52 43.2 43.4 53.6 32 58 C20.6 53.6 12 43.2 12 29.5 V14.5 L32 6 Z" fill="#0F172A" stroke="#0EA5E9" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M22.5 41 L32 20 L41.5 41" fill="none" stroke="#F8FAFC" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="35.5" r="3.4" fill="#38BDF8"/>
+</svg>"""
+
 _DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AegisSentinel - LAN Asset Inventory &amp; Segmentation</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root {
     --bg: #0f1419;
@@ -39,6 +46,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { flex-shrink: 0; display: block; }
   header h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.02em; }
   .subtitle { color: var(--muted); font-size: 0.85rem; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -110,9 +119,12 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <div>
-    <h1>AegisSentinel</h1>
-    <div class="subtitle">LAN Asset Inventory, Rogue Device Detector &amp; VLAN Segmentation</div>
+  <div class="brand">
+    __LOGO_MARK__
+    <div>
+      <h1>AegisSentinel</h1>
+      <div class="subtitle">LAN Asset Inventory, Rogue Device Detector &amp; VLAN Segmentation</div>
+    </div>
   </div>
   <div class="actions">
     <button class="primary" onclick="triggerScan()">Run Scan</button>
@@ -408,4 +420,4 @@ refreshAll();
 
 
 def render_dashboard() -> str:
-    return _DASHBOARD_HTML
+    return _DASHBOARD_HTML.replace("__LOGO_MARK__", LOGO_MARK_SVG)

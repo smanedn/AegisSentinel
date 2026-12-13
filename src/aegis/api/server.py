@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from aegis.api.dashboard import render_dashboard
+from aegis.api.dashboard import LOGO_MARK_SVG, render_dashboard
 from aegis.config import ConfigError
 from aegis.domain import CATEGORIES, DeviceStatus, fmt_ts
 from aegis.enrichment.mac import InvalidMac, normalize_mac
@@ -119,6 +119,23 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+
+        if path == "/favicon.svg":
+            body = LOGO_MARK_SVG.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path == "/favicon.ico":
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/favicon.svg")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
 
         if path == "/":
