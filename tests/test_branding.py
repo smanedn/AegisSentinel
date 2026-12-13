@@ -16,11 +16,21 @@ ASSETS = ROOT / "assets"
 
 class BrandingTests(unittest.TestCase):
     def test_svg_png_and_ico_assets(self) -> None:
-        for name in ("logo-mark.svg", "logo-light.svg", "logo-dark.svg"):
-            svg_path = ASSETS / name
-            self.assertTrue(svg_path.is_file(), f"missing {svg_path}")
-            tree = ET.fromstring(svg_path.read_text(encoding="utf-8"))
-            self.assertTrue(tree.tag.endswith("svg"))
+        self.assertFalse((ASSETS / "logo-light.svg").exists())
+        self.assertFalse((ASSETS / "logo-dark.svg").exists())
+
+        logo_svg = ASSETS / "logo.svg"
+        self.assertTrue(logo_svg.is_file(), f"missing {logo_svg}")
+        logo_text = logo_svg.read_text(encoding="utf-8")
+        tree = ET.fromstring(logo_text)
+        self.assertTrue(tree.tag.endswith("svg"))
+        for expected in ("shieldGrad", "accentGrad", "Aegis", "Sentinel"):
+            self.assertIn(expected, logo_text)
+
+        mark_svg = ASSETS / "logo-mark.svg"
+        self.assertTrue(mark_svg.is_file(), f"missing {mark_svg}")
+        mark_tree = ET.fromstring(mark_svg.read_text(encoding="utf-8"))
+        self.assertTrue(mark_tree.tag.endswith("svg"))
 
         png_path = ASSETS / "logo-mark.png"
         self.assertTrue(png_path.is_file(), f"missing {png_path}")
@@ -45,7 +55,7 @@ class BrandingTests(unittest.TestCase):
             st_fav, hdrs_fav, body_fav = api.request("GET", "/favicon.svg")
             self.assertEqual(st_fav, 200)
             self.assertIn("image/svg+xml", hdrs_fav.get("content-type", ""))
-            self.assertIn(b"<svg", body_fav)
+            self.assertIn(b"shieldGrad", body_fav)
 
             st_ico, hdrs_ico, _ = api.request("GET", "/favicon.ico")
             self.assertEqual(st_ico, 302)
@@ -56,7 +66,7 @@ class BrandingTests(unittest.TestCase):
             self.assertEqual(st_dash, 200)
             html = body_dash.decode("utf-8")
             self.assertIn('href="/favicon.svg"', html)
-            self.assertIn("<svg", html)
+            self.assertIn("shieldGrad", html)
         finally:
             api.stop()
             store.close()

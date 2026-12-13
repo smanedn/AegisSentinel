@@ -8,11 +8,30 @@ import struct
 import zlib
 from pathlib import Path
 
-# Colors matching assets/logo-mark.svg
-_BG_FILL = (15, 23, 42)     # #0F172A
-_BORDER = (14, 165, 233)    # #0EA5E9
-_CHEVRON = (248, 250, 252)  # #F8FAFC
-_NODE = (56, 189, 248)      # #38BDF8
+# Palette matching assets/logo.svg and assets/logo-mark.svg (AegisInfra style)
+_SLATE_DARK = (15, 23, 42)     # #0f172a
+_SLATE_MID = (30, 41, 59)      # #1e293b
+_SKY = (56, 189, 248)          # #38bdf8
+_BLUE = (37, 99, 235)          # #2563eb
+_MUTED = (148, 163, 184)       # #94a3b8
+_WHITE = (248, 250, 252)       # #f8fafc
+
+
+def _lerp_color(
+    c1: tuple[int, int, int], c2: tuple[int, int, int], t: float
+) -> tuple[int, int, int]:
+    t = max(0.0, min(1.0, t))
+    return (
+        round(c1[0] + (c2[0] - c1[0]) * t),
+        round(c1[1] + (c2[1] - c1[1]) * t),
+        round(c1[2] + (c2[2] - c1[2]) * t),
+    )
+
+
+def _blend(
+    base: tuple[int, int, int], over: tuple[int, int, int], alpha: float
+) -> tuple[int, int, int]:
+    return _lerp_color(base, over, alpha)
 
 
 def _cubic_bezier(
@@ -43,14 +62,15 @@ def _cubic_bezier(
 
 
 def _build_shield_polygon() -> list[tuple[float, float]]:
-    right_curve = _cubic_bezier((52.0, 29.5), (52.0, 43.2), (43.4, 53.6), (32.0, 58.0))
-    left_curve = _cubic_bezier((32.0, 58.0), (20.6, 53.6), (12.0, 43.2), (12.0, 29.5))
+    # Matches path: M56 20 L86 31 V54 C86 73 72 86 56 92 C40 86 26 73 26 54 V31 Z
+    right_curve = _cubic_bezier((86.0, 54.0), (86.0, 73.0), (72.0, 86.0), (56.0, 92.0))
+    left_curve = _cubic_bezier((56.0, 92.0), (40.0, 86.0), (26.0, 73.0), (26.0, 54.0))
     return [
-        (32.0, 6.0),
-        (52.0, 14.5),
+        (56.0, 20.0),
+        (86.0, 31.0),
         *right_curve,
         *left_curve[1:],
-        (12.0, 14.5),
+        (26.0, 31.0),
     ]
 
 
@@ -87,51 +107,79 @@ def _dist_to_segment(
 
 
 def _sample(vx: float, vy: float) -> tuple[int, int, int, int]:
-    """Return RGBA (0..255) at normalized 0..64 SVG coordinate (vx, vy)."""
-    if vx < 9.5 or vx > 54.5 or vy < 3.5 or vy > 60.5:
+    """Sample normalized square viewport (x in [14..98], y in [14..98])."""
+    if vx < 23.0 or vx > 89.0 or vy < 17.0 or vy > 95.0:
         return (0, 0, 0, 0)
 
-    if math.hypot(vx - 32.0, vy - 35.5) <= 3.4:
-        return (*_NODE, 255)
+    # Diagonal gradient parameter across shield bounds (26..86, 20..92)
+    grad_t = ((vx - 26.0) / 60.0 + (vy - 20.0) / 72.0) * 0.5
 
-    d_chev = min(
-        _dist_to_segment(vx, vy, 22.5, 41.0, 32.0, 20.0),
-        _dist_to_segment(vx, vy, 32.0, 20.0, 41.5, 41.0),
-    )
-    if d_chev <= 1.9:
-        return (*_CHEVRON, 255)
+    # Blips on top
+    if math.hypot(vx - 56.0, vy - 55.0) <= 2.8:
+        return (*_SKY, 255)
+    if math.hypot(vx - 63.5, vy - 47.5) <= 2.1:
+        return (*_WHITE, 255)
+    if math.hypot(vx - 47.5, vy - 61.5) <= 2.0:
+        return (*_BLUE, 255)
 
-    # Interior fast-path away from the border
-    if 14.0 <= vx <= 50.0 and 16.5 <= vy <= 42.0 and _point_in_polygon(vx, vy, _SHIELD_POLY):
-        return (*_BG_FILL, 255)
+    # Sweep ray
+    if _dist_to_segment(vx, vy, 56.0, 55.0, 68.4, 42.6) <= 1.0:
+        return (*_SKY, 255)
 
-    d_border = min(
-        _dist_to_segment(vx, vy, ax, ay, bx, by) for (ax, ay), (bx, by) in _SHIELD_SEGMENTS
-    )
-    if d_border <= 1.5:
-        return (*_BORDER, 255)
+    # Shield border (check outside/edge fast)
+    inside_shield = _point_in_polygon(vx, vy, _SHIELD_POLY)
+    if not inside_shield:
+        d_border = min(
+            _dist_to_segment(vx, vy, ax, ay, bx, by) for (ax, ay), (bx, by) in _SHIELD_SEGMENTS
+        )
+        if d_border <= 1.6:
+            return (*_lerp_color(_SKY, _BLUE, grad_t), 255)
+        return (0, 0, 0, 0)
 
-    if _point_in_polygon(vx, vy, _SHIELD_POLY):
-        return (*_BG_FILL, 255)
+    # Inside shield: check border stroke first when near outer boundary
+    if vx < 29.0 or vx > 83.0 or vy < 34.0 or vy > 52.0:
+        d_border = min(
+            _dist_to_segment(vx, vy, ax, ay, bx, by) for (ax, ay), (bx, by) in _SHIELD_SEGMENTS
+        )
+        if d_border <= 1.6:
+            return (*_lerp_color(_SKY, _BLUE, grad_t), 255)
 
-    return (0, 0, 0, 0)
+    color = _lerp_color(_SLATE_DARK, _SLATE_MID, grad_t)
+
+    # Radar disc & rings centered at (56, 55)
+    dx = vx - 56.0
+    dy = vy - 55.0
+    r = math.hypot(dx, dy)
+    if r <= 18.25:
+        if r <= 17.5:
+            color = _blend(color, _SLATE_MID, 0.6)
+        if dx >= 0.0 and dy <= 0.0 and dx <= -dy and r <= 17.5:
+            color = _blend(color, _SKY, 0.24)
+        if abs(dy) <= 0.6 or abs(dx) <= 0.6:
+            color = _blend(color, _MUTED, 0.55)
+        if abs(r - 10.0) <= 0.75:
+            color = _BLUE
+        if abs(r - 17.5) <= 0.8:
+            color = _SKY
+
+    return (*color, 255)
 
 
 def render_png(size: int, oversample: int = 2) -> bytes:
-    """Render an RGBA PNG of ``size x size`` pixels with ``oversample x oversample`` AA."""
-    scale = 64.0 / size
+    """Render an RGBA PNG of ``size x size`` pixels centered on ``[14..98]``."""
+    scale = 84.0 / size
     sub_count = oversample * oversample
     offsets = [(i + 0.5) / oversample for i in range(oversample)]
     rows = bytearray()
 
     for py in range(size):
-        rows.append(0)  # PNG filter type 0 (None)
+        rows.append(0)
         for px in range(size):
             r_acc = g_acc = b_acc = a_acc = 0.0
             for oy in offsets:
-                vy = (py + oy) * scale
+                vy = 14.0 + (py + oy) * scale
                 for ox in offsets:
-                    vx = (px + ox) * scale
+                    vx = 14.0 + (px + ox) * scale
                     r, g, b, a = _sample(vx, vy)
                     if a:
                         alpha = a / 255.0

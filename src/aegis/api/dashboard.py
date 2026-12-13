@@ -2,10 +2,28 @@
 
 from __future__ import annotations
 
-LOGO_MARK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" role="img" aria-label="AegisSentinel">
-  <path d="M32 6 L52 14.5 V29.5 C52 43.2 43.4 53.6 32 58 C20.6 53.6 12 43.2 12 29.5 V14.5 L32 6 Z" fill="#0F172A" stroke="#0EA5E9" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M22.5 41 L32 20 L41.5 41" fill="none" stroke="#F8FAFC" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32" cy="35.5" r="3.4" fill="#38BDF8"/>
+LOGO_MARK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 14 80 84" width="38" height="38" role="img" aria-label="AegisSentinel">
+  <defs>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+  </defs>
+  <path d="M56 20 L86 31 V54 C86 73 72 86 56 92 C40 86 26 73 26 54 V31 Z"
+        fill="url(#shieldGrad)" stroke="url(#accentGrad)" stroke-width="3" stroke-linejoin="round" />
+  <circle cx="56" cy="55" r="17.5" fill="#1e293b" fill-opacity="0.6" stroke="#38bdf8" stroke-width="1.5" />
+  <circle cx="56" cy="55" r="10" fill="none" stroke="#2563eb" stroke-width="1.4" />
+  <line x1="38.5" y1="55" x2="73.5" y2="55" stroke="#94a3b8" stroke-width="1.2" stroke-opacity="0.55" />
+  <line x1="56" y1="37.5" x2="56" y2="72.5" stroke="#94a3b8" stroke-width="1.2" stroke-opacity="0.55" />
+  <path d="M56 55 L56 37.5 A17.5 17.5 0 0 1 68.4 42.6 Z" fill="#38bdf8" fill-opacity="0.24" />
+  <line x1="56" y1="55" x2="68.4" y2="42.6" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+  <circle cx="56" cy="55" r="2.8" fill="#38bdf8" />
+  <circle cx="63.5" cy="47.5" r="2.1" fill="#f8fafc" />
+  <circle cx="47.5" cy="61.5" r="2" fill="#2563eb" />
 </svg>"""
 
 _DASHBOARD_HTML = """<!DOCTYPE html>
@@ -122,7 +140,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <div class="brand">
     __LOGO_MARK__
     <div>
-      <h1>AegisSentinel</h1>
+      <h1>Aegis<span style="color:var(--accent)">Sentinel</span></h1>
       <div class="subtitle">LAN Asset Inventory, Rogue Device Detector &amp; VLAN Segmentation</div>
     </div>
   </div>

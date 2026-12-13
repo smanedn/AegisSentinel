@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 110" width="440" height="110" role="img" aria-label="AegisSentinel Logo">
+  <defs>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark pill backing so logo & text stay crisp on both GitHub light & dark themes -->
+  <rect x="4" y="6" width="432" height="98" rx="18" fill="#0f172a" stroke="#1e293b" stroke-width="2" />
+
+  <!-- Cybersecurity Shield Emblem -->
+  <path d="M56 20 L86 31 V54 C86 73 72 86 56 92 C40 86 26 73 26 54 V31 Z"
+        fill="url(#shieldGrad)" stroke="url(#accentGrad)" stroke-width="3" stroke-linejoin="round" />
+
+  <!-- Sentinel Radar & Segmented LAN Nodes inside Shield -->
+  <circle cx="56" cy="55" r="17.5" fill="#1e293b" fill-opacity="0.6" stroke="#38bdf8" stroke-width="1.5" />
+  <circle cx="56" cy="55" r="10" fill="none" stroke="#2563eb" stroke-width="1.4" />
+  <line x1="38.5" y1="55" x2="73.5" y2="55" stroke="#94a3b8" stroke-width="1.2" stroke-opacity="0.55" />
+  <line x1="56" y1="37.5" x2="56" y2="72.5" stroke="#94a3b8" stroke-width="1.2" stroke-opacity="0.55" />
+  <path d="M56 55 L56 37.5 A17.5 17.5 0 0 1 68.4 42.6 Z" fill="#38bdf8" fill-opacity="0.24" />
+  <line x1="56" y1="55" x2="68.4" y2="42.6" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+  <circle cx="56" cy="55" r="2.8" fill="#38bdf8" />
+  <circle cx="63.5" cy="47.5" r="2.1" fill="#f8fafc" />
+  <circle cx="47.5" cy="61.5" r="2" fill="#2563eb" />
+
+  <!-- Brand Typography -->
+  <text x="106" y="58" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="34" font-weight="800" letter-spacing="-0.5" fill="#f8fafc">
+    Aegis<tspan fill="#38bdf8">Sentinel</tspan>
+  </text>
+  <text x="108" y="79" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="11.5" font-weight="600" letter-spacing="1.6" fill="#94a3b8">
+    LAN INVENTORY &amp; VLAN SEGMENTATION
+  </text>
+</svg>

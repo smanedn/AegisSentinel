@@ -1,14 +1,15 @@
-<p align="left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-    <img alt="AegisSentinel" src="assets/logo-light.svg" height="56">
-  </picture>
+<p align="center">
+  <img src="assets/logo.svg" alt="AegisSentinel Logo" width="440" />
 </p>
 
-# AegisSentinel
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/Core-Zero%20Dependencies-0f172a?style=for-the-badge" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/Discovery-ARP%20%7C%20mDNS%20%7C%20OUI-2563eb?style=for-the-badge" alt="Discovery" />
+  <img src="https://img.shields.io/badge/Security-Rogue%20%26%20VLAN%20Audit-0ea5e9?style=for-the-badge" alt="Security" />
+</p>
 
-**LAN Asset Inventory, Rogue Device Detector & VLAN Segmentation Verifier**
+**AegisSentinel** is a zero-dependency Python network security tool for LAN asset discovery, device classification, rogue device detection, and VLAN segmentation verification.
 
 AegisSentinel discovers devices across your local network segments using active and passive ARP plus mDNS/DNS-SD, enriches each host with IEEE OUI vendor data and MAC randomization analysis, classifies devices with explainable evidence (`iot.camera`, `server.nas`, `client.workstation`, `infra.router`, `printer`, etc.), detects rogue devices and ARP spoofing anomalies, and continuously verifies both **VLAN placement** and **inter-VLAN reachability** (for example: ensuring an IoT camera VLAN cannot reach your NAS).
 
