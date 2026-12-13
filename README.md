@@ -128,6 +128,22 @@ Open `http://127.0.0.1:8088/` (or `http://127.0.0.1:8088/?token=<your-token>` if
 
 ---
 
+## Running on Windows (One-Click Launcher)
+
+To test AegisSentinel on Windows without installing extra dependencies or Npcap, double-click [`run_windows.bat`](run_windows.bat) in Explorer (or run it from a terminal). It opens an interactive menu with three modes:
+
+1. **Demo Mode (Recommended first test)**: Runs a simulated multi-VLAN network (Hikvision & Dahua cameras, Synology NAS, MikroTik router, Dell workstation, randomized-MAC guest phone, a misplaced IoT camera on the servers VLAN, and an IoT-to-NAS firewall leak) and opens the live Web Dashboard at `http://127.0.0.1:8088/`.
+2. **Live Local LAN Scan + Web Dashboard**: Automatically detects your active Windows IPv4 subnet via `route print -4`, warms the OS ARP cache, reads `arp -a`, runs mDNS and TCP port probing (no Npcap or admin required), and opens the live Web Dashboard.
+3. **Run Automated Unit Tests**: Runs the full standard-library test suite in the console.
+
+You can also invoke the launcher directly with flags, for example:
+
+```powershell
+$env:PYTHONPATH="src"; python -m aegis.windows_launcher --mode demo --one-shot --no-browser
+```
+
+---
+
 ## Switch Trunk Configuration Examples
 
 The switch port connected to the sensor must be configured as an **802.1Q tagged trunk** carrying all monitored VLANs (with an unused or dedicated native VLAN):
