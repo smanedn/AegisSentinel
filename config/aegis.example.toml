@@ -1,0 +1,145 @@
+# AegisSentinel main configuration file
+# Copy to aegis.toml (or /etc/aegis/aegis.toml) and adapt interfaces/subnets.
+
+database = "data/aegis.db"
+oui_dir = "data/oui"
+policy_file = "policy.toml"
+# rules_file = "custom_rules.toml"  # optional; defaults to bundled classification rules
+log_format = "text"                 # "text" or "json"
+log_level = "INFO"
+
+# ---------------------------------------------------------------------------
+# Network zones (one entry per VLAN / L2 segment connected to the sensor)
+# Run `aegis seg setup` on Linux to create the VLAN interfaces and netns.
+# ---------------------------------------------------------------------------
+
+[[zones]]
+name = "trusted"
+vlan = 10
+parent = "eth0"
+interface = "eth0.10"
+netns = "aegis-trusted"
+subnet = "192.168.10.0/24"
+probe_ip = "192.168.10.250/24"
+gateway = "192.168.10.1"
+sensitive = true
+
+[[zones]]
+name = "servers"
+vlan = 20
+parent = "eth0"
+interface = "eth0.20"
+netns = "aegis-servers"
+subnet = "192.168.20.0/24"
+probe_ip = "192.168.20.250/24"
+gateway = "192.168.20.1"
+sensitive = true
+
+[[zones]]
+name = "iot"
+vlan = 30
+parent = "eth0"
+interface = "eth0.30"
+netns = "aegis-iot"
+subnet = "192.168.30.0/24"
+probe_ip = "192.168.30.250/24"
+gateway = "192.168.30.1"
+# firewall_rejects = true  # set true if your firewall sends TCP RST instead of DROP
+
+[[zones]]
+name = "guest"
+vlan = 40
+parent = "eth0"
+interface = "eth0.40"
+netns = "aegis-guest"
+subnet = "192.168.40.0/24"
+probe_ip = "192.168.40.250/24"
+gateway = "192.168.40.1"
+expect_randomized_macs = true
+
+# ---------------------------------------------------------------------------
+# Discovery & probing
+# ---------------------------------------------------------------------------
+
+[scan]
+arp_timeout = 2.0
+arp_retries = 1
+arp_rate_pps = 200
+max_hosts = 4096
+ports = [21, 22, 23, 53, 80, 443, 445, 548, 554, 1883, 2049, 3389, 5000, 5001, 8000, 8080, 8443, 8554, 9100, 32400, 62078]
+port_timeout = 1.0
+port_concurrency = 64
+probe_max_age = 86400.0
+mdns_timeout = 4.0
+passive_dedup_seconds = 60.0
+
+[schedule]
+arp_interval = 300.0            # 5 min
+enrich_interval = 1800.0        # 30 min
+segmentation_interval = 21600.0 # 6 h
+asset_check_interval = 300.0    # 5 min
+oui_update_interval = 0.0       # 0 = manual (`aegis oui update`); set e.g. 604800 for weekly
+
+[detection]
+ip_conflict_window = 600.0
+max_ips_per_mac = 8
+max_ips_window = 600.0
+critical_asset_down_after = 900.0
+fingerprint_min_confidence = 0.6
+
+# ---------------------------------------------------------------------------
+# Alerting & notifications
+# ---------------------------------------------------------------------------
+
+[alerting]
+cooldown_seconds = 3600.0
+
+[[alerting.channels]]
+type = "stdout"
+format = "text"
+min_severity = "medium"
+
+# [[alerting.channels]]
+# type = "webhook"
+# url = "https://hooks.example.invalid/aegis"
+# min_severity = "high"
+# headers = { Authorization = "Bearer replace-me" }
+
+# [[alerting.channels]]
+# type = "ntfy"
+# url = "https://ntfy.sh/my-aegis-topic"
+# min_severity = "medium"
+
+# [[alerting.channels]]
+# type = "telegram"
+# bot_token = "123456:ABC-DEF"
+# chat_id = "-1001234567890"
+# min_severity = "high"
+
+# [[alerting.channels]]
+# type = "email"
+# host = "smtp.example.invalid"
+# port = 587
+# sender = "aegis@example.invalid"
+# recipients = ["netops@example.invalid"]
+# username = "aegis@example.invalid"
+# password = "replace-me"
+# starttls = true
+# min_severity = "high"
+
+# [[alerting.channels]]
+# type = "syslog"
+# host = "127.0.0.1"
+# port = 514
+# protocol = "udp"
+# min_severity = "info"
+
+# ---------------------------------------------------------------------------
+# REST API & embedded dashboard
+# ---------------------------------------------------------------------------
+
+[api]
+enabled = true
+bind = "127.0.0.1"
+port = 8088
+# token = "change-me-to-a-long-random-token"  # or set AEGIS_API_TOKEN env var

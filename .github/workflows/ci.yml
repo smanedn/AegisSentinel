@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit and component tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate example configurations and bundled rules
+        env:
+          PYTHONPATH: src
+        run: |
+          python -c "
+          from pathlib import Path
+          from aegis.config import load_config
+          from aegis.classify import Classifier
+          from aegis.segmentation.policy import load_policy
+          for c, p in [('config/aegis.example.toml', 'config/policy.example.toml'), ('lab/aegis.lab.toml', 'lab/policy.lab.toml')]:
+              cfg = load_config(c)
+              pol = load_policy(Path(p), set(cfg.zone_names()))
+              print(c, cfg.zone_names(), len(pol.rules))
+          print('default rules:', len(Classifier.load().rules))
+          "

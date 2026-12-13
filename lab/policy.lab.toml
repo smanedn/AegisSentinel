@@ -1,0 +1,21 @@
+[placement]
+"iot.*" = ["iot"]
+"server.*" = ["servers"]
+"client.*" = ["trusted"]
+"infra.*" = ["*"]
+
+[[rules]]
+name = "iot-cannot-reach-nas"
+from = ["iot"]
+to = { category = "server.nas" }
+ports = [445, 5000]
+expect = "deny"
+severity = "critical"
+
+[[rules]]
+name = "trusted-smb-to-nas"
+from = ["trusted"]
+to = { category = "server.nas" }
+ports = [445]
+expect = "allow"
+severity = "high"

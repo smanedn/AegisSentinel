@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local configuration (copy from config/*.example.toml)
+/aegis.toml
+/policy.toml
+/config/aegis.toml
+/config/policy.toml

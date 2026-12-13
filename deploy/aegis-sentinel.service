@@ -1,0 +1,19 @@
+[Unit]
+Description=AegisSentinel LAN Asset Inventory & Segmentation Sensor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/aegis-sentinel
+ExecStartPre=/opt/aegis-sentinel/.venv/bin/aegis -c /etc/aegis/aegis.toml seg setup
+ExecStart=/opt/aegis-sentinel/.venv/bin/aegis -c /etc/aegis/aegis.toml run
+ExecStopPost=/opt/aegis-sentinel/.venv/bin/aegis -c /etc/aegis/aegis.toml seg teardown
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_ADMIN
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

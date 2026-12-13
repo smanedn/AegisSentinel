@@ -1,0 +1,17 @@
+services:
+  aegis-sentinel:
+    build: .
+    container_name: aegis-sentinel
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+      - SYS_ADMIN
+    volumes:
+      - ./data:/data
+      - ./config:/etc/aegis:ro
+    environment:
+      AEGIS_CONFIG: /etc/aegis/aegis.toml
+      AEGIS_DATABASE: /data/aegis.db
+      # AEGIS_API_TOKEN: "replace-with-random-token"

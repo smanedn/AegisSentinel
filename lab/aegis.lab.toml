@@ -1,0 +1,28 @@
+database = "/data/lab.db"
+policy_file = "/etc/aegis/policy.toml"
+log_level = "INFO"
+
+[[zones]]
+name = "trusted"
+interface = "eth0"
+netns = "aegis-lab-trusted"
+subnet = "172.30.10.0/24"
+probe_ip = "172.30.10.250/24"
+gateway = "172.30.10.254"
+
+[[zones]]
+name = "servers"
+interface = "eth1"
+netns = "aegis-lab-servers"
+subnet = "172.30.20.0/24"
+probe_ip = "172.30.20.250/24"
+gateway = "172.30.20.254"
+sensitive = true
+
+[[zones]]
+name = "iot"
+interface = "eth2"
+netns = "aegis-lab-iot"
+subnet = "172.30.30.0/24"
+probe_ip = "172.30.30.250/24"
+gateway = "172.30.30.254"

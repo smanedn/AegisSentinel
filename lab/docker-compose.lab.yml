@@ -1,0 +1,142 @@
+services:
+  router:
+    image: alpine:3.20
+    container_name: aegis-lab-router
+    cap_add:
+      - NET_ADMIN
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    volumes:
+      - ./router-entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    networks:
+      trusted:
+        ipv4_address: 172.30.10.254
+      servers:
+        ipv4_address: 172.30.20.254
+      iot:
+        ipv4_address: 172.30.30.254
+
+  nas:
+    image: python:3.12-slim
+    container_name: aegis-lab-nas
+    mac_address: "00:11:32:aa:bb:cc"
+    depends_on:
+      - router
+    volumes:
+      - ./sim_device.py:/sim_device.py:ro
+    command:
+      - python
+      - /sim_device.py
+      - --ip
+      - 172.30.20.10
+      - --gateway
+      - 172.30.20.254
+      - --hostname
+      - diskstation
+      - --ports
+      - "445,5000"
+      - --mdns
+      - "_smb._tcp=445"
+    cap_add:
+      - NET_ADMIN
+    networks:
+      servers:
+        ipv4_address: 172.30.20.10
+
+  camera:
+    image: python:3.12-slim
+    container_name: aegis-lab-camera
+    mac_address: "44:19:b6:01:02:03"
+    depends_on:
+      - router
+    volumes:
+      - ./sim_device.py:/sim_device.py:ro
+    command:
+      - python
+      - /sim_device.py
+      - --ip
+      - 172.30.30.15
+      - --gateway
+      - 172.30.30.254
+      - --hostname
+      - ipcam-garage
+      - --ports
+      - "554"
+      - --mdns
+      - "_rtsp._tcp=554"
+    cap_add:
+      - NET_ADMIN
+    networks:
+      iot:
+        ipv4_address: 172.30.30.15
+
+  client:
+    image: python:3.12-slim
+    container_name: aegis-lab-client
+    mac_address: "00:14:22:01:02:03"
+    depends_on:
+      - router
+    volumes:
+      - ./sim_device.py:/sim_device.py:ro
+    command:
+      - python
+      - /sim_device.py
+      - --ip
+      - 172.30.10.20
+      - --gateway
+      - 172.30.10.254
+      - --hostname
+      - desktop-lab01
+      - --ports
+      - "3389"
+      - --mdns
+      - "_workstation._tcp=9"
+    cap_add:
+      - NET_ADMIN
+    networks:
+      trusted:
+        ipv4_address: 172.30.10.20
+
+  sensor:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: aegis-lab-sensor
+    privileged: true
+    depends_on:
+      - router
+      - nas
+      - camera
+      - client
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ./aegis.lab.toml:/etc/aegis/aegis.toml:ro
+      - ./policy.lab.toml:/etc/aegis/policy.toml:ro
+    networks:
+      trusted:
+        ipv4_address: 172.30.10.250
+      servers:
+        ipv4_address: 172.30.20.250
+      iot:
+        ipv4_address: 172.30.30.250
+
+networks:
+  trusted:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+          gateway: 172.30.10.1
+  servers:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
+          gateway: 172.30.20.1
+  iot:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.30.0/24
+          gateway: 172.30.30.1

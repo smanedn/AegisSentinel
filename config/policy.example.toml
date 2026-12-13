@@ -1,0 +1,48 @@
+# AegisSentinel VLAN segmentation policy
+# Copy to policy.toml (referenced by policy_file in aegis.toml).
+
+default_expect = "deny"
+max_hosts_per_zone = 10
+probe_timeout = 1.5
+probe_concurrency = 32
+
+# Placement policy: which zones each device category is allowed to inhabit.
+# Exact category matches take precedence over glob patterns.
+[placement]
+"iot.*" = ["iot"]
+"server.*" = ["servers"]
+"client.*" = ["trusted", "guest"]
+"printer" = ["trusted", "iot"]
+"infra.*" = ["*"]
+
+# Reachability rules: executed from inside each source zone's network namespace
+# so probes traverse the real inter-VLAN router/firewall.
+
+[[rules]]
+name = "iot-cannot-reach-nas"
+description = "IoT devices (e.g. IP cameras) must never reach NAS storage or management ports."
+from = ["iot"]
+to = { category = "server.nas" }
+ports = [22, 80, 443, 445, 548, 2049, 5000, 5001]
+icmp = true
+expect = "deny"
+severity = "critical"
+
+[[rules]]
+name = "trusted-smb-to-nas"
+description = "Trusted workstations should be able to reach NAS SMB file sharing."
+from = ["trusted"]
+to = { category = "server.nas" }
+ports = [445]
+expect = "allow"
+severity = "high"
+
+[[rules]]
+name = "guest-isolated-from-lan"
+description = "Guest VLAN must not reach trusted, server, or IoT hosts."
+from = ["guest"]
+to = { zones = ["trusted", "servers", "iot"] }
+ports = [22, 80, 443, 445, 554, 3389]
+icmp = true
+expect = "deny"
+severity = "critical"

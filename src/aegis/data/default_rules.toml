@@ -1,0 +1,296 @@
+# Default rule-based device classification rules for AegisSentinel.
+# Rules are additive per category; when multiple conditions are set on one rule,
+# all of them must match.
+
+full_confidence_score = 100
+min_score = 20
+
+# --- iot.camera --------------------------------------------------------------
+
+[[rules]]
+name = "camera-vendor"
+category = "iot.camera"
+points = 65
+vendor_regex = "(hikvision|dahua|axis communications|reolink|amcrest|foscam|vivotek|uniview)"
+
+[[rules]]
+name = "camera-mdns"
+category = "iot.camera"
+points = 50
+mdns_types = ["_rtsp._tcp", "_onvif._tcp", "_axis-video._tcp"]
+
+[[rules]]
+name = "camera-ports"
+category = "iot.camera"
+points = 35
+ports_any = [554, 8554]
+
+[[rules]]
+name = "camera-hostname"
+category = "iot.camera"
+points = 40
+hostname_regex = "^(ip)?cam|nvr|hikvision|dahua|reolink|axis"
+
+# --- server.nas --------------------------------------------------------------
+
+[[rules]]
+name = "nas-vendor"
+category = "server.nas"
+points = 65
+vendor_regex = "(synology|qnap|asustor|truenas|buffalo|terramaster)"
+
+[[rules]]
+name = "nas-ports-synology-http"
+category = "server.nas"
+points = 50
+ports_all = [445, 5000]
+
+[[rules]]
+name = "nas-ports-synology-https"
+category = "server.nas"
+points = 50
+ports_all = [445, 5001]
+
+[[rules]]
+name = "nas-ports-smb-nfs"
+category = "server.nas"
+points = 40
+ports_all = [445, 2049]
+
+[[rules]]
+name = "nas-mdns-storage"
+category = "server.nas"
+points = 35
+mdns_types = ["_afpovertcp._tcp", "_adisk._tcp", "_nfs._tcp"]
+
+[[rules]]
+name = "nas-mdns-smb"
+category = "server.nas"
+points = 20
+mdns_types = ["_smb._tcp"]
+
+[[rules]]
+name = "nas-hostname"
+category = "server.nas"
+points = 45
+hostname_regex = "^(nas|synology|diskstation|ds\\d+|qnap|truenas)"
+
+# --- printer -----------------------------------------------------------------
+
+[[rules]]
+name = "printer-vendor"
+category = "printer"
+points = 65
+vendor_regex = "(brother|canon|seiko epson|xerox|lexmark|kyocera|ricoh)"
+
+[[rules]]
+name = "printer-vendor-hp"
+category = "printer"
+points = 30
+vendor_regex = "hewlett packard"
+
+[[rules]]
+name = "printer-mdns"
+category = "printer"
+points = 55
+mdns_types = ["_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp", "_scanner._tcp", "_uscan._tcp"]
+
+[[rules]]
+name = "printer-jetdirect-port"
+category = "printer"
+points = 50
+ports_any = [9100]
+
+[[rules]]
+name = "printer-hostname"
+category = "printer"
+points = 40
+hostname_regex = "^(printer|prn|mfp|brw[0-9a-f]+|npi[0-9a-f]+|epson)"
+
+# --- iot.media ---------------------------------------------------------------
+
+[[rules]]
+name = "media-vendor"
+category = "iot.media"
+points = 65
+vendor_regex = "(sonos|roku)"
+
+[[rules]]
+name = "media-mdns"
+category = "iot.media"
+points = 55
+mdns_types = ["_googlecast._tcp", "_spotify-connect._tcp", "_sonos._tcp", "_amzn-wplay._tcp", "_plexmediasvr._tcp"]
+
+[[rules]]
+name = "media-airplay"
+category = "iot.media"
+points = 25
+mdns_types = ["_airplay._tcp", "_raop._tcp"]
+
+[[rules]]
+name = "media-plex-port"
+category = "iot.media"
+points = 35
+ports_any = [32400]
+
+[[rules]]
+name = "media-mdns-model-txt"
+category = "iot.media"
+points = 50
+mdns_txt_regex = { md = "(chromecast|nest (audio|mini|hub)|apple tv|roku|sonos)" }
+
+# --- iot.smart_home ----------------------------------------------------------
+
+[[rules]]
+name = "smarthome-vendor"
+category = "iot.smart_home"
+points = 60
+vendor_regex = "(philips lighting|signify|nest labs)"
+
+[[rules]]
+name = "smarthome-mdns"
+category = "iot.smart_home"
+points = 55
+mdns_types = ["_hap._tcp", "_homekit._tcp", "_matter._tcp", "_hue._tcp", "_esphomelib._tcp"]
+
+[[rules]]
+name = "smarthome-mqtt-port"
+category = "iot.smart_home"
+points = 30
+ports_any = [1883]
+
+[[rules]]
+name = "smarthome-hostname"
+category = "iot.smart_home"
+points = 45
+hostname_regex = "^(hue-|shelly|tasmota|esphome|zigbee|homeassistant)"
+
+# --- iot.generic -------------------------------------------------------------
+
+[[rules]]
+name = "iot-generic-vendor"
+category = "iot.generic"
+points = 55
+vendor_regex = "(espressif|tuya|xiaomi)"
+
+[[rules]]
+name = "iot-generic-hostname"
+category = "iot.generic"
+points = 45
+hostname_regex = "^(esp32|esp8266|esp[-_]|tuya)"
+
+# --- infra.* -----------------------------------------------------------------
+
+[[rules]]
+name = "router-gateway-ip"
+category = "infra.router"
+points = 75
+is_gateway = true
+
+[[rules]]
+name = "router-vendor"
+category = "infra.router"
+points = 50
+vendor_regex = "(mikrotik|routerboard|cisco|avm|netgear)"
+
+[[rules]]
+name = "router-hostname"
+category = "infra.router"
+points = 45
+hostname_regex = "^(router|gw|gateway|firewall|opnsense|pfsense|mikrotik|fritz)"
+
+[[rules]]
+name = "ap-vendor"
+category = "infra.ap"
+points = 45
+vendor_regex = "(ubiquiti|tp-link)"
+
+[[rules]]
+name = "ap-hostname"
+category = "infra.ap"
+points = 45
+hostname_regex = "^(ap[-_]|uap|unifi)"
+
+[[rules]]
+name = "switch-hostname"
+category = "infra.switch"
+points = 55
+hostname_regex = "^(usw|switch|sw[-_])"
+
+# --- server.* ----------------------------------------------------------------
+
+[[rules]]
+name = "hypervisor-vendor"
+category = "server.hypervisor"
+points = 70
+vendor_regex = "proxmox"
+
+[[rules]]
+name = "hypervisor-hostname"
+category = "server.hypervisor"
+points = 55
+hostname_regex = "^(pve|proxmox|esxi)"
+
+[[rules]]
+name = "virtual-server"
+category = "server.virtual"
+points = 45
+virtual_nic = true
+ports_any = [22]
+
+[[rules]]
+name = "web-server-ports"
+category = "server.web"
+points = 35
+ports_all = [80, 443]
+ports_any = [22]
+
+# --- client.* ----------------------------------------------------------------
+
+[[rules]]
+name = "mobile-randomized-mac"
+category = "client.mobile"
+points = 35
+mac_randomized = true
+
+[[rules]]
+name = "mobile-iphone-lockdownd"
+category = "client.mobile"
+points = 60
+ports_any = [62078]
+
+[[rules]]
+name = "mobile-mdns"
+category = "client.mobile"
+points = 45
+mdns_types = ["_apple-mobdev2._tcp", "_companion-link._tcp"]
+
+[[rules]]
+name = "mobile-hostname"
+category = "client.mobile"
+points = 50
+hostname_regex = "^(iphone|ipad|android|galaxy|pixel)"
+
+[[rules]]
+name = "workstation-vendor"
+category = "client.workstation"
+points = 25
+vendor_regex = "(dell|intel|apple)"
+
+[[rules]]
+name = "workstation-rdp-port"
+category = "client.workstation"
+points = 55
+ports_any = [3389]
+
+[[rules]]
+name = "workstation-mdns"
+category = "client.workstation"
+points = 40
+mdns_types = ["_workstation._tcp", "_rfb._tcp"]
+
+[[rules]]
+name = "workstation-hostname"
+category = "client.workstation"
+points = 45
+hostname_regex = "^(desktop-|laptop-|macbook|imac|thinkpad|workstation|pc-)"
