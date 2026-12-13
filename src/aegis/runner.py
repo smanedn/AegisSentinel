@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 import threading
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Protocol
@@ -50,6 +52,8 @@ class ZoneRunner:
         return env
 
     def run(self, zone: ZoneConfig, task: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        if zone.remote_url:
+            return self._run_remote(zone, task, timeout)
         if not zone.netns:
             try:
                 return worker.execute(task)
@@ -75,10 +79,39 @@ class ZoneRunner:
         result: dict[str, Any] = payload["result"]
         return result
 
+    @staticmethod
+    def _run_remote(zone: ZoneConfig, task: dict[str, Any], timeout: float) -> dict[str, Any]:
+        assert zone.remote_url is not None
+        url = f"{zone.remote_url.rstrip('/')}/task"
+        headers = {"Content-Type": "application/json"}
+        if zone.remote_token:
+            headers["Authorization"] = f"Bearer {zone.remote_token}"
+        req = urllib.request.Request(  # noqa: S310
+            url,
+            data=json.dumps(task).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+            raise RunnerError(f"zone {zone.name}: remote agent {url} failed: {exc}") from exc
+        if not payload.get("ok"):
+            raise RunnerError(
+                f"zone {zone.name}: remote agent error: {payload.get('error', 'unknown error')}"
+            )
+        result: dict[str, Any] = payload["result"]
+        return result
+
     def stream_passive_arp(
         self, zone: ZoneConfig, on_event: Callable[[dict[str, Any]], None], stop: threading.Event
     ) -> None:
         """Run the passive ARP monitor for ``zone`` until ``stop`` is set."""
+        if zone.remote_url:
+            log.info("passive ARP streaming skipped for remote zone %s", zone.name)
+            stop.wait()
+            return
         if not zone.netns:
             from aegis.discovery.arp_passive import sniff_arp
 

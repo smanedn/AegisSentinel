@@ -66,6 +66,16 @@ def _op_ssdp_discover(task: dict[str, Any]) -> dict[str, Any]:
     return {"hosts": [h.to_dict() for h in hosts]}
 
 
+def _op_netbios_query(task: dict[str, Any]) -> dict[str, Any]:
+    from aegis.discovery.netbios import nbns_query_many
+
+    hosts = nbns_query_many(
+        [str(ip) for ip in task["targets"]],
+        timeout=float(task.get("timeout", 1.0)),
+    )
+    return {"hosts": hosts}
+
+
 def _op_tcp_probe(task: dict[str, Any]) -> dict[str, Any]:
     from aegis.discovery.portprobe import probe_tcp_sync
 
@@ -94,6 +104,7 @@ OPERATIONS = {
     "arp_scan": _op_arp_scan,
     "mdns_browse": _op_mdns_browse,
     "ssdp_discover": _op_ssdp_discover,
+    "netbios_query": _op_netbios_query,
     "tcp_probe": _op_tcp_probe,
     "icmp_probe": _op_icmp_probe,
 }

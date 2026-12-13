@@ -7,6 +7,7 @@ policy_file = "policy.toml"
 # rules_file = "custom_rules.toml"  # optional; defaults to bundled classification rules
 log_format = "text"                 # "text" or "json"
 log_level = "INFO"
+retention_days = 90                 # 0 = disable automatic pruning of history
 
 # ---------------------------------------------------------------------------
 # Network zones (one entry per VLAN / L2 segment connected to the sensor)
@@ -57,6 +58,34 @@ probe_ip = "192.168.40.250/24"
 gateway = "192.168.40.1"
 expect_randomized_macs = true
 
+# [[zones]]
+# name = "remote-dmz"
+# interface = "eth0"
+# subnet = "192.168.50.0/24"
+# remote_url = "http://192.168.50.250:8099"
+# remote_token = "replace-with-agent-token"
+
+# ---------------------------------------------------------------------------
+# Optional router/firewall integrations (pull ARP & DHCP leases)
+# ---------------------------------------------------------------------------
+
+# [[routers]]
+# name = "opnsense-core"
+# type = "opnsense"
+# url = "https://192.168.10.1"
+# api_key = "replace-me"
+# api_secret = "replace-me"
+# verify_ssl = false
+# zone_map = { igb1 = "servers", igb2 = "iot" }
+
+# [[routers]]
+# name = "mikrotik-edge"
+# type = "mikrotik"
+# url = "https://192.168.10.2"
+# username = "aegis-readonly"
+# password = "replace-me"
+# verify_ssl = false
+
 # ---------------------------------------------------------------------------
 # Discovery & probing
 # ---------------------------------------------------------------------------
@@ -71,6 +100,8 @@ port_timeout = 1.0
 port_concurrency = 64
 probe_max_age = 86400.0
 mdns_timeout = 4.0
+ssdp_timeout = 2.0
+netbios_timeout = 1.0
 passive_dedup_seconds = 60.0
 
 [schedule]
@@ -78,6 +109,8 @@ arp_interval = 300.0            # 5 min
 enrich_interval = 1800.0        # 30 min
 segmentation_interval = 21600.0 # 6 h
 asset_check_interval = 300.0    # 5 min
+router_sync_interval = 0.0      # >0 enables periodic `aegis sync`
+prune_interval = 86400.0        # daily DB retention cleanup
 oui_update_interval = 0.0       # 0 = manual (`aegis oui update`); set e.g. 604800 for weekly
 
 [detection]
@@ -134,6 +167,16 @@ min_severity = "medium"
 # protocol = "udp"
 # min_severity = "info"
 
+# [[alerting.channels]]
+# type = "slack"
+# url = "https://hooks.slack.com/services/T000/B000/XXX"
+# min_severity = "high"
+
+# [[alerting.channels]]
+# type = "discord"
+# url = "https://discord.com/api/webhooks/000/XXX"
+# min_severity = "high"
+
 # ---------------------------------------------------------------------------
 # REST API & embedded dashboard
 # ---------------------------------------------------------------------------
@@ -143,3 +186,5 @@ enabled = true
 bind = "127.0.0.1"
 port = 8088
 # token = "change-me-to-a-long-random-token"  # or set AEGIS_API_TOKEN env var
+# tls_cert = "/etc/aegis/server.crt"
+# tls_key = "/etc/aegis/server.key"

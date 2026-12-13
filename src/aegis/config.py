@@ -46,6 +46,8 @@ class ZoneConfig:
     firewall_rejects: bool = False
     scan: bool = True
     passive: bool = True
+    remote_url: str | None = None
+    remote_token: str | None = None
 
     def contains(self, ip: str) -> bool:
         try:
@@ -66,6 +68,7 @@ class ScanConfig:
     probe_max_age: float = 86400.0
     mdns_timeout: float = 4.0
     ssdp_timeout: float = 2.0
+    netbios_timeout: float = 1.0
     passive_dedup_seconds: float = 60.0
 
 
@@ -75,6 +78,8 @@ class ScheduleConfig:
     enrich_interval: float = 1800.0
     segmentation_interval: float = 21600.0
     asset_check_interval: float = 300.0
+    router_sync_interval: float = 0.0  # 0 = manual (`aegis sync`)
+    prune_interval: float = 86400.0  # daily DB retention cleanup
     oui_update_interval: float = 0.0  # 0 = disabled (requires Internet access)
 
 
@@ -107,6 +112,24 @@ class ApiConfig:
     port: int = 8088
     token: str | None = None
     allow_insecure_bind: bool = False
+    tls_cert: Path | None = None
+    tls_key: Path | None = None
+
+
+@dataclass(slots=True)
+class RouterConfig:
+    """Router/firewall API source for ARP & DHCP lease synchronization."""
+
+    name: str
+    type: str  # "opnsense" | "mikrotik"
+    url: str
+    zone_map: dict[str, str] = field(default_factory=dict)
+    username: str | None = None
+    password: str | None = None
+    api_key: str | None = None
+    api_secret: str | None = None
+    verify_ssl: bool = True
+    timeout: float = 15.0
 
 
 @dataclass(slots=True)
@@ -117,7 +140,9 @@ class AppConfig:
     policy_file: Path | None = None
     log_format: str = "text"  # "text" | "json"
     log_level: str = "INFO"
+    retention_days: int = 90  # 0 = disable automatic pruning
     zones: list[ZoneConfig] = field(default_factory=list)
+    routers: list[RouterConfig] = field(default_factory=list)
     scan: ScanConfig = field(default_factory=ScanConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
@@ -176,6 +201,7 @@ def _parse_zone(raw: dict[str, Any], idx: int) -> ZoneConfig:
     allowed = {
         "name", "subnet", "interface", "vlan", "parent", "netns", "probe_ip", "gateway",
         "sensitive", "expect_randomized_macs", "firewall_rejects", "scan", "passive",
+        "remote_url", "remote_token",
     }
     _check_unknown(raw, allowed, ctx)
     for required in ("name", "subnet", "interface"):
@@ -213,6 +239,14 @@ def _parse_zone(raw: dict[str, Any], idx: int) -> ZoneConfig:
             raise ConfigError(f"{ctx}.gateway: {exc}") from exc
         if gw not in subnet:
             raise ConfigError(f"{ctx}.gateway: {gateway} is outside subnet {subnet}")
+    remote_url = _take(raw, "remote_url", str, None, ctx)
+    if remote_url is not None:
+        remote_url = remote_url.strip().rstrip("/")
+        if not remote_url.startswith(("http://", "https://")):
+            raise ConfigError(f"{ctx}.remote_url: must start with http:// or https://")
+        if raw.get("netns"):
+            raise ConfigError(f"{ctx}: cannot combine 'netns' and 'remote_url' on the same zone")
+
     return ZoneConfig(
         name=name,
         subnet=subnet,
@@ -227,6 +261,8 @@ def _parse_zone(raw: dict[str, Any], idx: int) -> ZoneConfig:
         firewall_rejects=_take(raw, "firewall_rejects", bool, False, ctx),
         scan=_take(raw, "scan", bool, True, ctx),
         passive=_take(raw, "passive", bool, True, ctx),
+        remote_url=remote_url,
+        remote_token=_take(raw, "remote_token", str, None, ctx),
     )
 
 
@@ -268,10 +304,57 @@ def _parse_channels(raw_list: list[Any]) -> list[ChannelConfig]:
     return channels
 
 
+def _parse_router(raw: Any, idx: int) -> RouterConfig:
+    ctx = f"routers[{idx}]"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{ctx}: expected table")
+    allowed = {
+        "name", "type", "url", "zone_map", "username", "password",
+        "api_key", "api_secret", "verify_ssl", "timeout",
+    }
+    _check_unknown(raw, allowed, ctx)
+    for req in ("name", "type", "url"):
+        if req not in raw:
+            raise ConfigError(f"{ctx}: missing required key {req!r}")
+    name = _take(raw, "name", str, None, ctx).strip()
+    rtype = _take(raw, "type", str, None, ctx).strip().lower()
+    url = _take(raw, "url", str, None, ctx).strip()
+    if not name:
+        raise ConfigError(f"{ctx}.name: cannot be empty")
+    if rtype not in ("opnsense", "mikrotik"):
+        raise ConfigError(f"{ctx}.type: expected 'opnsense' or 'mikrotik'")
+    if not url.startswith(("http://", "https://")):
+        raise ConfigError(f"{ctx}.url: must start with http:// or https://")
+
+    zone_map_raw = _take(raw, "zone_map", dict, {}, ctx)
+    zone_map = {str(k): str(v) for k, v in zone_map_raw.items()}
+    api_key = _take(raw, "api_key", str, None, ctx)
+    api_secret = _take(raw, "api_secret", str, None, ctx)
+    username = _take(raw, "username", str, None, ctx)
+    password = _take(raw, "password", str, None, ctx)
+    if rtype == "opnsense" and (not api_key or not api_secret):
+        raise ConfigError(f"{ctx}: opnsense requires 'api_key' and 'api_secret'")
+    if rtype == "mikrotik" and (not username or password is None):
+        raise ConfigError(f"{ctx}: mikrotik requires 'username' and 'password'")
+
+    return RouterConfig(
+        name=name,
+        type=rtype,
+        url=url.rstrip("/"),
+        zone_map=zone_map,
+        username=username,
+        password=password,
+        api_key=api_key,
+        api_secret=api_secret,
+        verify_ssl=_take(raw, "verify_ssl", bool, True, ctx),
+        timeout=float(_take(raw, "timeout", (int, float), 15.0, ctx)),
+    )
+
+
 def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> AppConfig:
     allowed = {
         "database", "oui_dir", "rules_file", "policy_file", "log_format", "log_level",
-        "zones", "scan", "schedule", "detection", "alerting", "api",
+        "retention_days", "zones", "routers", "scan", "schedule", "detection", "alerting", "api",
     }
     _check_unknown(data, allowed, "config")
     cfg = AppConfig()
@@ -285,6 +368,9 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> AppConfi
     if cfg.log_format not in ("text", "json"):
         raise ConfigError("config.log_format: expected 'text' or 'json'")
     cfg.log_level = _take(data, "log_level", str, cfg.log_level, "config").upper()
+    cfg.retention_days = _take(data, "retention_days", int, cfg.retention_days, "config")
+    if cfg.retention_days < 0:
+        raise ConfigError("config.retention_days: must be >= 0")
 
     zones_raw = _take(data, "zones", list, [], "config")
     cfg.zones = [_parse_zone(z, i) for i, z in enumerate(zones_raw)]
@@ -298,6 +384,12 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> AppConfi
         for b in cfg.zones[i + 1:]:
             if a.subnet.overlaps(b.subnet):
                 raise ConfigError(f"zones: subnets of {a.name!r} and {b.name!r} overlap")
+
+    routers_raw = _take(data, "routers", list, [], "config")
+    cfg.routers = [_parse_router(r, i) for i, r in enumerate(routers_raw)]
+    router_names = [r.name for r in cfg.routers]
+    if len(router_names) != len(set(router_names)):
+        raise ConfigError("routers: router names must be unique")
 
     cfg.scan = _parse_dataclass(ScanConfig, _take(data, "scan", dict, {}, "config"), "scan")
     for port in cfg.scan.ports:
@@ -322,12 +414,18 @@ def parse_config(data: dict[str, Any], base_dir: Path | None = None) -> AppConfi
 
     api_raw = _take(data, "api", dict, {}, "config")
     _check_unknown(api_raw, set(ApiConfig.__slots__), "api")
+    tls_cert = _resolve(base_dir, _take(api_raw, "tls_cert", str, None, "api"))
+    tls_key = _resolve(base_dir, _take(api_raw, "tls_key", str, None, "api"))
+    if bool(tls_cert) != bool(tls_key):
+        raise ConfigError("api: both 'tls_cert' and 'tls_key' must be set together")
     cfg.api = ApiConfig(
         enabled=_take(api_raw, "enabled", bool, True, "api"),
         bind=_take(api_raw, "bind", str, "127.0.0.1", "api"),
         port=_take(api_raw, "port", int, 8088, "api"),
         token=_take(api_raw, "token", str, None, "api"),
         allow_insecure_bind=_take(api_raw, "allow_insecure_bind", bool, False, "api"),
+        tls_cert=tls_cert,
+        tls_key=tls_key,
     )
     _apply_env_overrides(cfg)
     return cfg

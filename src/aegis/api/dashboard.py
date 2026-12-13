@@ -219,7 +219,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
   <section>
     <h2>Latest VLAN Segmentation Check</h2>
-    <div id="seg-summary" class="subtitle" style="margin-bottom:8px">No segmentation check run yet.</div>
+    <div id="seg-summary" class="subtitle" style="margin-bottom:4px">No segmentation check run yet.</div>
+    <div id="seg-history" class="subtitle" style="margin-bottom:8px"></div>
     <div style="overflow-x:auto">
       <table>
         <thead>
@@ -286,7 +287,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 
 <script>
 const ALL_CATEGORIES = __CATEGORIES_JSON__;
-let state = { devices: [], alerts: [], seg: null, inspectingMac: null };
+let state = { devices: [], alerts: [], seg: null, segHistory: null, inspectingMac: null };
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -318,15 +319,17 @@ async function api(path, opts = {}) {
 
 async function refreshAll() {
   try {
-    const [summary, devs, alerts, seg] = await Promise.all([
+    const [summary, devs, alerts, seg, segHistory] = await Promise.all([
       api("/api/summary"),
       api("/api/devices"),
       api("/api/alerts?limit=50"),
       api("/api/segmentation/latest"),
+      api("/api/segmentation/history?limit=5"),
     ]);
     state.devices = devs.devices || [];
     state.alerts = alerts.alerts || [];
     state.seg = seg;
+    state.segHistory = segHistory;
 
     document.getElementById("stat-devices").textContent = summary.devices_total;
     document.getElementById("stat-new").textContent = summary.devices_new;
@@ -448,16 +451,27 @@ function renderAlerts() {
 
 function renderSeg() {
   const summaryEl = document.getElementById("seg-summary");
+  const historyEl = document.getElementById("seg-history");
   const tbody = document.getElementById("seg-body");
   tbody.innerHTML = "";
   const seg = state.seg;
   if (!seg || !seg.run) {
     summaryEl.textContent = "No segmentation check run yet.";
+    historyEl.textContent = "";
     return;
   }
   summaryEl.textContent =
     `Run #${seg.run.id}: ${seg.run.total} probes, ${seg.run.violations} violation(s), ` +
     `${seg.run.inconclusive} inconclusive`;
+  const hist = state.segHistory;
+  if (hist && hist.runs && hist.runs.length > 1) {
+    const newV = (hist.diff && hist.diff.new_violations ? hist.diff.new_violations.length : 0);
+    const resV = (hist.diff && hist.diff.resolved_violations ? hist.diff.resolved_violations.length : 0);
+    const trend = hist.runs.map(r => `#${r.id}:${r.violations}v`).join(" -> ");
+    historyEl.textContent = `Recent runs: ${trend} | Diff vs previous: +${newV} new, -${resV} resolved`;
+  } else {
+    historyEl.textContent = "";
+  }
   (seg.results || []).forEach(r => {
     const tr = document.createElement("tr");
     tr.appendChild(el("td", "", r.rule));

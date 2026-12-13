@@ -9,10 +9,11 @@ from typing import Any
 
 from aegis.alerting.dispatcher import AlertDispatcher
 from aegis.classify.engine import Classifier
-from aegis.config import AppConfig, ZoneConfig
+from aegis.config import AppConfig, RouterConfig, ZoneConfig
 from aegis.db import SegResult, SegRun, Store
 from aegis.detection.arp_anomaly import ArpAnomalyDetector
 from aegis.detection.rogue import RogueDetector
+from aegis.discovery.dhcp_passive import DhcpFingerprint
 from aegis.discovery.packets import ARP_REPLY, ARP_REQUEST, ArpPacket, ZERO_IP, ZERO_MAC
 from aegis.discovery.portprobe import PortState
 from aegis.discovery.ssdp import short_ssdp_type
@@ -26,6 +27,7 @@ from aegis.domain import (
 )
 from aegis.enrichment.mac import is_ignorable, is_randomized, normalize_mac, virtual_nic_kind
 from aegis.enrichment.oui import OuiDatabase
+from aegis.integrations import RouterSource, RouterSyncError, build_router_source
 from aegis.runner import Runner, RunnerError, ZoneRunner
 from aegis.segmentation.checker import SegmentationChecker, check_placement
 from aegis.segmentation.policy import SegmentationPolicy, load_policy
@@ -287,6 +289,48 @@ class Pipeline:
                 )
             updated_macs.add(mac)
 
+        # 1c. NetBIOS Name Service (UDP/137) fallback for hosts still lacking a hostname
+        need_nbns = [
+            d
+            for d in self.store.list_devices(zone=zone.name)
+            if d.last_ip and not d.hostname
+        ]
+        if need_nbns and self.config.scan.netbios_timeout > 0:
+            try:
+                nbns_resp = self.runner.run(
+                    zone,
+                    {
+                        "op": "netbios_query",
+                        "targets": [d.last_ip for d in need_nbns if d.last_ip],
+                        "timeout": self.config.scan.netbios_timeout,
+                    },
+                )
+            except RunnerError as exc:
+                log.debug("NetBIOS query failed for zone %s: %s", zone.name, exc)
+                nbns_resp = {"hosts": []}
+
+            for host in nbns_resp.get("hosts", []):
+                ip = str(host.get("ip") or "")
+                hname = host.get("hostname")
+                wg = host.get("workgroup")
+                mac = self.store.mac_for_ip(zone.name, ip) if ip else None
+                if mac is None:
+                    continue
+                dev = self.store.get_device(mac)
+                if dev is None:
+                    continue
+                if hname and not dev.hostname:
+                    dev.hostname = str(hname)
+                    self.store.save_device(dev)
+                txt = {k: str(v) for k, v in (("hostname", hname), ("workgroup", wg)) if v}
+                if txt:
+                    self.store.upsert_service(
+                        mac,
+                        ServiceRecord(kind="netbios", name="nbns", hostname=hname, txt=txt),
+                        ts,
+                    )
+                updated_macs.add(mac)
+
         # 2. TCP connect probe on active devices needing probing
         devices_in_zone = [
             d
@@ -340,6 +384,70 @@ class Pipeline:
         emitted = self.dispatcher.emit_many(alerts)
         return len(emitted)
 
+    def ingest_dhcp_fingerprint(
+        self, zone: ZoneConfig, fp: DhcpFingerprint, ts: float | None = None
+    ) -> list[Alert]:
+        """Record passive DHCP Option 12/55/60 hints for ``fp.mac`` and reclassify."""
+        current = now() if ts is None else ts
+        mac = normalize_mac(fp.mac)
+        if is_ignorable(mac):
+            return []
+
+        ip = fp.client_ip or fp.requested_ip
+        alerts: list[Alert] = []
+        device = self.store.get_device(mac)
+        is_new = device is None
+        if device is None:
+            device = Device(
+                mac=mac,
+                first_seen=current,
+                last_seen=current,
+                vendor=self.oui.lookup(mac),
+                mac_randomized=is_randomized(mac),
+                virtual_nic=virtual_nic_kind(mac),
+                hostname=fp.hostname,
+                last_ip=ip,
+                last_zone=zone.name,
+            )
+            alerts.extend(
+                self.rogue.on_device_seen(self.store, zone, device, is_new=True, ts=current)
+            )
+        else:
+            device.last_seen = max(device.last_seen, current)
+            device.last_zone = zone.name
+            if ip:
+                device.last_ip = ip
+            if fp.hostname and not device.hostname:
+                device.hostname = fp.hostname
+
+        if ip:
+            self.store.add_observation(
+                Observation(
+                    mac=mac,
+                    ip=ip,
+                    zone=zone.name,
+                    source=Source.DHCP,
+                    ts=current,
+                    vlan=fp.vlan if fp.vlan is not None else zone.vlan,
+                )
+            )
+
+        txt: dict[str, str] = {}
+        if fp.vendor_class:
+            txt["vendor_class"] = fp.vendor_class
+        if fp.prl:
+            txt["prl"] = fp.prl_csv
+        if fp.hostname:
+            txt["hostname"] = fp.hostname
+        self.store.upsert_service(
+            mac,
+            ServiceRecord(kind="dhcp", name="dhcp", hostname=fp.hostname, txt=txt),
+            current,
+        )
+        self.store.save_device(device)
+        alerts.extend(self._classify_and_save(device, zone, current))
+        return self.dispatcher.emit_many(alerts)
+
     def full_scan(
         self,
         zone_names: list[str] | None = None,
@@ -382,6 +490,75 @@ class Pipeline:
     def check_assets(self) -> list[Alert]:
         alerts = self.rogue.check_critical_assets(self.store, self.config.detection)
         return self.dispatcher.emit_many(alerts)
+
+    def sync_routers(
+        self,
+        names: list[str] | None = None,
+        *,
+        sources: list[tuple[RouterConfig, RouterSource]] | None = None,
+    ) -> ScanSummary:
+        """Pull ARP tables and DHCP leases from configured routers into zone inventory."""
+        ts = now()
+        summary = ScanSummary()
+        if sources is None:
+            selected = [
+                r for r in self.config.routers if not names or r.name in names
+            ]
+            if names:
+                known = {r.name for r in self.config.routers}
+                for req_name in names:
+                    if req_name not in known:
+                        raise KeyError(f"unknown router {req_name!r}")
+            pairs_src = [(r, build_router_source(r)) for r in selected]
+        else:
+            pairs_src = list(sources)
+
+        zones_touched: set[str] = set()
+        for rcfg, src in pairs_src:
+            try:
+                entries = src.fetch()
+            except RouterSyncError as exc:
+                log.warning("router sync failed for %s: %s", rcfg.name, exc)
+                summary.errors[rcfg.name] = str(exc)
+                continue
+
+            by_zone: dict[str, list[tuple[str, str]]] = {}
+            hostnames_by_mac: dict[str, str] = {}
+            for entry in entries:
+                zone_obj: ZoneConfig | None = None
+                if entry.interface and entry.interface in rcfg.zone_map:
+                    try:
+                        zone_obj = self.config.zone(rcfg.zone_map[entry.interface])
+                    except KeyError:
+                        zone_obj = None
+                if zone_obj is None:
+                    zone_obj = self.config.zone_for_ip(entry.ip)
+                if zone_obj is None:
+                    continue
+                by_zone.setdefault(zone_obj.name, []).append((entry.ip, entry.mac))
+                if entry.hostname:
+                    hostnames_by_mac[entry.mac] = entry.hostname
+
+            for zname, obs_pairs in by_zone.items():
+                zcfg = self.config.zone(zname)
+                seen, new_c, alerts_c = self.ingest_arp_observations(
+                    zcfg, obs_pairs, Source.ARP_ACTIVE, ts=ts
+                )
+                zones_touched.add(zname)
+                summary.devices_seen += seen
+                summary.new_devices += new_c
+                summary.alerts_emitted += alerts_c
+
+            for mac, hostname in hostnames_by_mac.items():
+                dev = self.store.get_device(mac)
+                if dev is not None and not dev.hostname:
+                    dev.hostname = hostname
+                    zcfg = self.config.zone(dev.last_zone) if dev.last_zone else None
+                    extra = self._classify_and_save(dev, zcfg, ts)
+                    summary.alerts_emitted += len(self.dispatcher.emit_many(extra))
+
+        summary.zones_scanned = sorted(zones_touched)
+        return summary
 
     def handle_passive_arp_event(self, zone: ZoneConfig, event: dict[str, Any]) -> None:
         ts = float(event.get("ts") or now())

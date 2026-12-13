@@ -37,6 +37,8 @@ class Rule:
     mdns_types: tuple[str, ...] = ()
     mdns_txt_regex: tuple[tuple[str, re.Pattern[str]], ...] = ()
     ssdp_regex: re.Pattern[str] | None = None
+    dhcp_vendor_regex: re.Pattern[str] | None = None
+    dhcp_prl_prefix: str | None = None
     ports_any: tuple[int, ...] = ()
     ports_all: tuple[int, ...] = ()
     virtual_nic: bool | None = None
@@ -54,6 +56,8 @@ class Rule:
             bool(self.mdns_types),
             bool(self.mdns_txt_regex),
             self.ssdp_regex is not None,
+            self.dhcp_vendor_regex is not None,
+            self.dhcp_prl_prefix is not None,
             bool(self.ports_any),
             bool(self.ports_all),
             self.virtual_nic is not None,
@@ -85,8 +89,8 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
     ctx = f"rules[{idx}]"
     allowed = {
         "name", "category", "points", "vendor_regex", "hostname_regex",
-        "mdns_types", "mdns_txt_regex", "ssdp_regex", "ports_any", "ports_all",
-        "virtual_nic", "mac_randomized", "is_gateway",
+        "mdns_types", "mdns_txt_regex", "ssdp_regex", "dhcp_vendor_regex", "dhcp_prl_prefix",
+        "ports_any", "ports_all", "virtual_nic", "mac_randomized", "is_gateway",
     }
     unknown = set(raw) - allowed
     if unknown:
@@ -115,6 +119,17 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
         if "ssdp_regex" in raw
         else None
     )
+    dhcp_vendor_re = (
+        _compile_regex(raw["dhcp_vendor_regex"], f"{ctx}.dhcp_vendor_regex")
+        if "dhcp_vendor_regex" in raw
+        else None
+    )
+    dhcp_prl_prefix: str | None = None
+    if "dhcp_prl_prefix" in raw:
+        val = raw["dhcp_prl_prefix"]
+        if not isinstance(val, str) or not val.strip():
+            raise RuleError(f"{ctx}.dhcp_prl_prefix: expected non-empty string")
+        dhcp_prl_prefix = val.strip()
 
     mdns_types: tuple[str, ...] = ()
     if "mdns_types" in raw:
@@ -149,6 +164,8 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
         mdns_types=mdns_types,
         mdns_txt_regex=mdns_txt,
         ssdp_regex=ssdp_re,
+        dhcp_vendor_regex=dhcp_vendor_re,
+        dhcp_prl_prefix=dhcp_prl_prefix,
         ports_any=ports_any,
         ports_all=ports_all,
         virtual_nic=raw.get("virtual_nic"),
@@ -223,11 +240,18 @@ class Classifier:
         mdns_svcs = [s for s in services if s.kind == "mdns"]
         mdns_types = {short_type(s.name) for s in mdns_svcs}
         ssdp_candidates: list[str] = []
+        dhcp_vendors: list[str] = []
+        dhcp_prls: list[str] = []
         for s in services:
             if s.kind == "ssdp":
                 for val in (s.name, s.txt.get("st", ""), s.txt.get("server", ""), s.txt.get("usn", "")):
                     if val:
                         ssdp_candidates.append(val)
+            elif s.kind == "dhcp":
+                if s.txt.get("vendor_class"):
+                    dhcp_vendors.append(s.txt["vendor_class"])
+                if s.txt.get("prl"):
+                    dhcp_prls.append(s.txt["prl"])
         candidate_names: list[str] = []
         if device.hostname:
             candidate_names.append(device.hostname)
@@ -249,6 +273,8 @@ class Classifier:
                 mdns_types,
                 mdns_svcs,
                 ssdp_candidates,
+                dhcp_vendors,
+                dhcp_prls,
                 candidate_names,
                 is_gateway,
             )
@@ -304,6 +330,8 @@ def _match_rule(
     mdns_types: set[str],
     mdns_svcs: list[ServiceRecord],
     ssdp_candidates: list[str],
+    dhcp_vendors: list[str],
+    dhcp_prls: list[str],
     candidate_names: list[str],
     is_gateway: bool,
 ) -> tuple[str, str] | None:
@@ -345,6 +373,21 @@ def _match_rule(
         if hit_ssdp is None:
             return None
         parts.append(("ssdp", hit_ssdp))
+
+    if rule.dhcp_vendor_regex is not None:
+        hit_dv = next((v for v in dhcp_vendors if rule.dhcp_vendor_regex.search(v)), None)
+        if hit_dv is None:
+            return None
+        parts.append(("dhcp_vendor", hit_dv))
+
+    if rule.dhcp_prl_prefix is not None:
+        hit_prl = next(
+            (p for p in dhcp_prls if p.startswith(rule.dhcp_prl_prefix)),
+            None,
+        )
+        if hit_prl is None:
+            return None
+        parts.append(("dhcp_prl", hit_prl))
 
     if rule.ports_any:
         hits_p = sorted(p for p in rule.ports_any if p in open_ports)

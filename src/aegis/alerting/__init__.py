@@ -2,8 +2,10 @@
 
 from aegis.alerting.channels import (
     AlertChannel,
+    DiscordChannel,
     EmailChannel,
     NtfyChannel,
+    SlackChannel,
     StdoutChannel,
     SyslogChannel,
     TelegramChannel,
@@ -15,8 +17,10 @@ from aegis.alerting.dispatcher import AlertDispatcher
 __all__ = [
     "AlertChannel",
     "AlertDispatcher",
+    "DiscordChannel",
     "EmailChannel",
     "NtfyChannel",
+    "SlackChannel",
     "StdoutChannel",
     "SyslogChannel",
     "TelegramChannel",

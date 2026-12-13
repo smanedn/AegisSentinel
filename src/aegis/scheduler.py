@@ -58,6 +58,11 @@ class Scheduler:
     def _update_oui(self) -> None:
         update_oui(self.pipeline.config.oui_dir)
 
+    def _prune_db(self) -> None:
+        days = self.pipeline.config.retention_days
+        if days > 0:
+            self.pipeline.store.prune_all(days)
+
     def start(self) -> None:
         sched = self.pipeline.config.schedule
         jobs: list[tuple[str, float, Callable[[], object]]] = [
@@ -69,6 +74,12 @@ class Scheduler:
             jobs.append(
                 ("segmentation", sched.segmentation_interval, self.pipeline.check_segmentation)
             )
+        if self.pipeline.config.routers and sched.router_sync_interval > 0:
+            jobs.append(
+                ("router_sync", sched.router_sync_interval, self.pipeline.sync_routers)
+            )
+        if self.pipeline.config.retention_days > 0 and sched.prune_interval > 0:
+            jobs.append(("db_prune", sched.prune_interval, self._prune_db))
         if sched.oui_update_interval > 0:
             jobs.append(("oui_update", sched.oui_update_interval, self._update_oui))
 

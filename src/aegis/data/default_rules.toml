@@ -326,3 +326,35 @@ name = "printer-ssdp"
 category = "printer"
 points = 50
 ssdp_regex = "(upnp:device:Printer|upnp:device:Scanner|PrinterBasic)"
+
+# --- DHCP passive fingerprint rules ------------------------------------------
+
+[[rules]]
+name = "mobile-dhcp-android"
+category = "client.mobile"
+points = 60
+dhcp_vendor_regex = "android-dhcp"
+
+[[rules]]
+name = "mobile-dhcp-ios-prl"
+category = "client.mobile"
+points = 55
+dhcp_prl_prefix = "1,121,3,6,15,108,114,119,252"
+
+[[rules]]
+name = "workstation-dhcp-windows"
+category = "client.workstation"
+points = 55
+dhcp_vendor_regex = "^MSFT 5\\.0"
+
+[[rules]]
+name = "iot-dhcp-udhcp"
+category = "iot.generic"
+points = 40
+dhcp_vendor_regex = "^(udhcp|espressif|lwip)"
+
+[[rules]]
+name = "printer-dhcp-vendor"
+category = "printer"
+points = 55
+dhcp_vendor_regex = "(hewlett-packard|brother|epson|canon|xerox)"

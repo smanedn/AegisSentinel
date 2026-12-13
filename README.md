@@ -62,7 +62,8 @@ ARP and mDNS are Layer-2 broadcast/multicast protocols that do not cross VLAN bo
   - Active rate-limited ARP sweeps (`AF_PACKET` raw sockets on Linux, optional Scapy fallback).
   - Continuous passive ARP sniffing to catch transient hosts and ARP anomalies between sweeps.
   - Ephemeral-port legacy-unicast mDNS / DNS-SD browsing (`_services._dns-sd._udp.local` + common service types) without conflicting with `avahi-daemon`.
-  - SSDP / UPnP `M-SEARCH` discovery (`239.255.255.250:1900`) to fingerprint routers, NAS units, IP cameras, printers, and media renderers.
+  - SSDP / UPnP `M-SEARCH` discovery (`239.255.255.250:1900`), NetBIOS Name Service queries (`UDP/137`), and passive DHCP Option 12/55/60 fingerprinting.
+  - Router/firewall sync (`OPNsense` and `MikroTik` REST APIs) plus optional remote `probe-agent` HTTP workers for non-trunked VLANs.
   - Lightweight asynchronous TCP `connect()` probing (no raw SYN scanning).
 - **Enrichment & Explainable Classification**:
   - Longest-prefix IEEE OUI lookup (`MA-S /36` > `MA-M /28` > `MA-L /24`) with a bundled seed and `aegis oui update`.
@@ -76,8 +77,8 @@ ARP and mDNS are Layer-2 broadcast/multicast protocols that do not cross VLAN bo
   - **Reachability check**: dynamically expands targets from inventory (e.g., `to = { category = "server.nas" }`) and probes TCP ports + ICMP echo from inside each source zone's `netns` -> `SEGMENTATION_VIOLATION`.
   - Supports both `DROP` firewalls (host RST = L3 reachable = violation on `deny`) and `REJECT` firewalls (`firewall_rejects = true`).
 - **Alerting, API & Dashboard**:
-  - Cooldown-deduplicated dispatcher supporting `stdout`, `webhook`, `ntfy`, `telegram`, `email`, and `syslog` (`udp`/`tcp`).
-  - Self-contained embedded HTML/JS dashboard and authenticated JSON REST API bound to `127.0.0.1:8088` by default.
+  - Cooldown-deduplicated dispatcher supporting `stdout`, `webhook`, `ntfy`, `telegram`, `slack`, `discord`, `email`, and `syslog` (`udp`/`tcp`).
+  - Self-contained embedded HTML/JS dashboard (with Device Inspector & segmentation trend diff) and authenticated HTTP/HTTPS JSON REST API bound to `127.0.0.1:8088` by default.
 
 ---
 
@@ -182,11 +183,15 @@ aegis [-c CONFIG] devices approve|reject|ignore <MAC>
 aegis [-c CONFIG] devices set <MAC> [--status ...] [--category CAT|clear] [--owner ...] [--notes ...] [--critical|--no-critical]
 aegis [-c CONFIG] baseline learn [--duration 24h] [--keep-existing]
 aegis [-c CONFIG] baseline status|stop|approve-all
+aegis [-c CONFIG] baseline export [-o FILE] | import <FILE>
 aegis [-c CONFIG] alerts list [--unacked] [--mac MAC] [--limit N] [--json]
 aegis [-c CONFIG] alerts ack <ID>
 aegis [-c CONFIG] seg check [--rule NAME] [--json]
 aegis [-c CONFIG] seg status
 aegis [-c CONFIG] seg setup|teardown [--dry-run]
+aegis [-c CONFIG] sync [--router NAME ...] [--json]
+aegis probe-agent [--bind ADDR] [--port PORT] --token TOKEN [--tls-cert CRT --tls-key KEY]
+aegis [-c CONFIG] db prune [--days N]
 aegis oui lookup <MAC>
 aegis [-c CONFIG] oui update
 aegis [-c CONFIG] export {devices|alerts|report|metrics} [--format json|csv] [--unacked] [-o FILE]
@@ -214,6 +219,7 @@ When `api.token` is set (required when binding to a non-loopback address unless 
 | `POST` | `/api/alerts/{id}/ack` | Acknowledge an alert |
 | `POST` | `/api/scan` | Trigger an immediate discovery scan |
 | `GET` | `/api/segmentation/latest` | Latest `SegRun` and per-probe `SegResult` rows |
+| `GET` | `/api/segmentation/history` | Recent segmentation runs and diff vs previous run |
 | `POST` | `/api/segmentation/check` | Trigger an immediate segmentation verification run |
 | `GET` | `/api/export/devices.csv` | Download device inventory as CSV |
 | `GET` | `/api/export/report.html` | Download standalone offline HTML security audit report |

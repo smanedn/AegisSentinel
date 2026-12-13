@@ -16,6 +16,8 @@ from aegis.config import AppConfig, ConfigError, load_config
 from aegis.db import Store
 from aegis.detection.baseline import (
     approve_all_new,
+    export_baseline,
+    import_baseline,
     is_learning,
     learning_until,
     start_learning,
@@ -36,6 +38,7 @@ from aegis.export import (
 from aegis.healthcheck import run_healthcheck
 from aegis.logging_setup import configure_logging
 from aegis.pipeline import Pipeline
+from aegis.probe_agent import ProbeAgentServer
 from aegis.runner import ZoneRunner
 from aegis.scheduler import Scheduler
 from aegis.segmentation.netns import setup_all, teardown_all, zone_netns_status
@@ -246,6 +249,23 @@ def _cmd_baseline(args: argparse.Namespace, cfg: AppConfig) -> int:
             else:
                 print("Learning mode inactive.")
             return 0
+        if args.base_action == "export":
+            text = json.dumps(export_baseline(store), indent=2)
+            if args.output:
+                out_path = Path(args.output)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(text, encoding="utf-8")
+                print(f"Exported baseline to {out_path}")
+            else:
+                print(text)
+            return 0
+        if args.base_action == "import":
+            payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            counts = import_baseline(store, payload)
+            print(
+                f"Imported baseline: {counts['created']} created, {counts['updated']} updated."
+            )
+            return 0
     finally:
         store.close()
     return 0
@@ -421,6 +441,45 @@ def _cmd_export(args: argparse.Namespace, cfg: AppConfig) -> int:
     return 0
 
 
+def _cmd_sync(args: argparse.Namespace, cfg: AppConfig) -> int:
+    store, pipeline = _open_pipeline(cfg)
+    try:
+        summary = pipeline.sync_routers(args.router or None)
+        if args.json:
+            print(json.dumps(summary.to_dict(), indent=2))
+        else:
+            print(
+                f"Synced zones: {', '.join(summary.zones_scanned) or '-'}; "
+                f"devices seen: {summary.devices_seen}; new: {summary.new_devices}; "
+                f"alerts emitted: {summary.alerts_emitted}"
+            )
+            for name, err in summary.errors.items():
+                print(f"Error [{name}]: {err}", file=sys.stderr)
+        return 1 if summary.errors and not summary.zones_scanned else 0
+    finally:
+        store.close()
+
+
+def _cmd_db(args: argparse.Namespace, cfg: AppConfig) -> int:
+    store = Store(cfg.database)
+    try:
+        if args.db_action == "prune":
+            days = cfg.retention_days if args.days is None else args.days
+            if days <= 0:
+                print("Retention is disabled (days <= 0); nothing pruned.")
+                return 0
+            counts = store.prune_all(days)
+            print(
+                f"Pruned records older than {days} day(s): "
+                f"observations={counts['observations']}, "
+                f"seg_runs={counts['seg_runs']}, alerts={counts['alerts']}"
+            )
+            return 0
+    finally:
+        store.close()
+    return 0
+
+
 def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
     store, pipeline = _open_pipeline(cfg)
     api: ApiServer | None = None
@@ -438,7 +497,7 @@ def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
         if cfg.api.enabled and not args.no_api:
             api = ApiServer(pipeline)
             api.start_background()
-            print(f"API/Dashboard listening on http://{cfg.api.bind}:{api.port}/")
+            print(f"API/Dashboard listening on {api.scheme}://{cfg.api.bind}:{api.port}/")
         scheduler.start()
         while not stop_ev.is_set():
             stop_ev.wait(1.0)
@@ -501,6 +560,10 @@ def build_parser() -> argparse.ArgumentParser:
     base_sub.add_parser("status", help="Show learning mode status")
     base_sub.add_parser("stop", help="Stop learning mode")
     base_sub.add_parser("approve-all", help="Approve all NEW devices")
+    p_base_exp = base_sub.add_parser("export", help="Export portable baseline JSON")
+    p_base_exp.add_argument("-o", "--output", help="Write baseline JSON to file")
+    p_base_imp = base_sub.add_parser("import", help="Import portable baseline JSON")
+    p_base_imp.add_argument("file", help="Path to baseline JSON file")
 
     # alerts
     p_alr = sub.add_parser("alerts", help="View and acknowledge alerts")
@@ -543,6 +606,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_hc = sub.add_parser("healthcheck", help="Run self-diagnostic healthcheck")
     p_hc.add_argument("--json", action="store_true", help="Output JSON")
 
+    # sync
+    p_sync = sub.add_parser("sync", help="Pull ARP & DHCP leases from configured routers")
+    p_sync.add_argument("--router", action="append", help="Limit sync to named router(s)")
+    p_sync.add_argument("--json", action="store_true", help="Output JSON")
+
+    # db
+    p_db = sub.add_parser("db", help="Database maintenance utilities")
+    db_sub = p_db.add_subparsers(dest="db_action", required=True)
+    p_db_prune = db_sub.add_parser("prune", help="Remove historical records past retention")
+    p_db_prune.add_argument("--days", type=int, default=None, help="Override retention_days")
+
+    # probe-agent
+    p_pa = sub.add_parser("probe-agent", help="Run remote HTTP worker agent on a VLAN host")
+    p_pa.add_argument("--bind", default="0.0.0.0")  # noqa: S104
+    p_pa.add_argument("--port", type=int, default=8099)
+    p_pa.add_argument("--token", required=True, help="Bearer authentication token")
+    p_pa.add_argument("--tls-cert", help="Optional TLS certificate path")
+    p_pa.add_argument("--tls-key", help="Optional TLS private key path")
+
     # run
     p_run = sub.add_parser("run", help="Run the continuous sensor daemon (scheduler + API)")
     p_run.add_argument("--no-api", action="store_true")
@@ -578,6 +660,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"\nOverall status: {'HEALTHY' if healthy else 'UNHEALTHY'}")
             return 0 if healthy else 1
 
+        if args.command == "probe-agent":
+            agent = ProbeAgentServer(
+                bind=args.bind,
+                port=args.port,
+                token=args.token,
+                tls_cert=Path(args.tls_cert) if args.tls_cert else None,
+                tls_key=Path(args.tls_key) if args.tls_key else None,
+            )
+            scheme = "https" if args.tls_cert else "http"
+            print(f"Probe agent listening on {scheme}://{args.bind}:{agent.port}/")
+            try:
+                agent.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                agent.stop()
+            return 0
+
         cfg = load_config(args.config)
         configure_logging(cfg.log_level, cfg.log_format)
 
@@ -595,9 +695,13 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_oui(args, cfg)
         if args.command == "export":
             return _cmd_export(args, cfg)
+        if args.command == "sync":
+            return _cmd_sync(args, cfg)
+        if args.command == "db":
+            return _cmd_db(args, cfg)
         if args.command == "run":
             return _cmd_run(args, cfg)
-    except (ConfigError, PolicyError, InvalidMac, ValueError) as exc:
+    except (ConfigError, PolicyError, InvalidMac, ValueError, KeyError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     return 0

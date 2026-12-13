@@ -200,6 +200,8 @@ class DemoLabRunner:
                     ]
                 }
             return {"hosts": []}
+        if op == "netbios_query":
+            return {"hosts": []}
         if op == "tcp_probe":
             results: list[dict[str, Any]] = []
             for ip, port in task["targets"]:

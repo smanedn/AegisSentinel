@@ -7,6 +7,7 @@ import io
 import ipaddress
 import json
 import logging
+import ssl
 import threading
 import urllib.parse
 from http import HTTPStatus
@@ -298,6 +299,53 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/segmentation/history":
+            try:
+                limit = min(100, max(1, int(query.get("limit", ["10"])[0])))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid limit"})
+                return
+            runs = store.list_seg_runs(limit=limit)
+            diff: dict[str, list[dict[str, Any]]] = {
+                "new_violations": [],
+                "resolved_violations": [],
+            }
+            if len(runs) >= 2:
+                latest_map = {
+                    (r.rule, r.src_zone, r.dst_ip, r.protocol, r.port): r
+                    for r in store.seg_results(runs[0].id)
+                    if r.violation
+                }
+                prev_map = {
+                    (r.rule, r.src_zone, r.dst_ip, r.protocol, r.port): r
+                    for r in store.seg_results(runs[1].id)
+                    if r.violation
+                }
+                diff["new_violations"] = [
+                    r.to_dict() for k, r in latest_map.items() if k not in prev_map
+                ]
+                diff["resolved_violations"] = [
+                    r.to_dict() for k, r in prev_map.items() if k not in latest_map
+                ]
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "runs": [
+                        {
+                            "id": r.id,
+                            "started": fmt_ts(r.started),
+                            "finished": fmt_ts(r.finished),
+                            "total": r.total,
+                            "violations": r.violations,
+                            "inconclusive": r.inconclusive,
+                        }
+                        for r in runs
+                    ],
+                    "diff": diff,
+                },
+            )
+            return
+
         if path == "/api/export/devices.csv":
             self._send_text(
                 HTTPStatus.OK,
@@ -465,8 +513,27 @@ class ApiServer:
                 f"refusing to bind API to non-loopback address {api_cfg.bind!r} without api.token "
                 "(set api.token, bind to 127.0.0.1, or set allow_insecure_bind = true)"
             )
+        if bool(api_cfg.tls_cert) != bool(api_cfg.tls_key):
+            raise ConfigError("api: both tls_cert and tls_key must be set together")
         self._httpd = _AegisHTTPServer((api_cfg.bind, api_cfg.port), pipeline)
         self._thread: threading.Thread | None = None
+        self._tls_enabled = False
+        if api_cfg.tls_cert is not None and api_cfg.tls_key is not None:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            try:
+                ctx.load_cert_chain(
+                    certfile=str(api_cfg.tls_cert),
+                    keyfile=str(api_cfg.tls_key),
+                )
+            except OSError as exc:
+                self._httpd.server_close()
+                raise ConfigError(f"api: cannot load TLS certificate/key: {exc}") from exc
+            self._httpd.socket = ctx.wrap_socket(self._httpd.socket, server_side=True)
+            self._tls_enabled = True
+
+    @property
+    def scheme(self) -> str:
+        return "https" if self._tls_enabled else "http"
 
     @property
     def port(self) -> int:

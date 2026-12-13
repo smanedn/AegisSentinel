@@ -21,6 +21,7 @@ from aegis.domain import (
     ServiceRecord,
     Severity,
     Source,
+    now,
 )
 
 SCHEMA_VERSION = 1
@@ -530,3 +531,44 @@ class Store:
             )
             for r in rows
         ]
+
+    def list_seg_runs(self, limit: int = 20) -> list[SegRun]:
+        rows = self._query(
+            "SELECT * FROM seg_runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return [
+            SegRun(
+                id=r["id"],
+                started=r["started"],
+                finished=r["finished"],
+                total=r["total"],
+                violations=r["violations"],
+                inconclusive=r["inconclusive"],
+            )
+            for r in rows
+        ]
+
+    def prune_seg_runs(self, older_than: float) -> int:
+        return self._exec(
+            "DELETE FROM seg_runs WHERE COALESCE(finished, started) < ?",
+            (older_than,),
+        ).rowcount
+
+    def prune_alerts(self, older_than: float, *, acknowledged_only: bool = True) -> int:
+        sql = "DELETE FROM alerts WHERE ts < ?"
+        if acknowledged_only:
+            sql += " AND acknowledged = 1"
+        return self._exec(sql, (older_than,)).rowcount
+
+    def prune_all(
+        self, retention_days: int, *, now_ts: float | None = None
+    ) -> dict[str, int]:
+        if retention_days <= 0:
+            return {"observations": 0, "seg_runs": 0, "alerts": 0}
+        cutoff = (now() if now_ts is None else now_ts) - (retention_days * 86400.0)
+        return {
+            "observations": self.prune_observations(cutoff),
+            "seg_runs": self.prune_seg_runs(cutoff),
+            "alerts": self.prune_alerts(cutoff, acknowledged_only=True),
+        }

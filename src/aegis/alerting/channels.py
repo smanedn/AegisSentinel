@@ -203,6 +203,92 @@ class SyslogChannel:
                 sock.sendall(data + b"\n")
 
 
+class SlackChannel:
+    _COLORS = {
+        Severity.CRITICAL: "#dc2626",
+        Severity.HIGH: "#ef4444",
+        Severity.MEDIUM: "#f59e0b",
+        Severity.LOW: "#38bdf8",
+        Severity.INFO: "#64748b",
+    }
+
+    def __init__(
+        self,
+        url: str,
+        channel: str | None = None,
+        username: str = "AegisSentinel",
+        timeout: float = 10.0,
+    ) -> None:
+        self.url = url
+        self.channel = channel
+        self.username = username
+        self.timeout = timeout
+
+    def send(self, alert: Alert) -> None:
+        attachment: dict[str, Any] = {
+            "color": self._COLORS.get(alert.severity, "#38bdf8"),
+            "title": f"[{alert.severity.name}] {alert.type.value}",
+            "text": alert.message,
+            "fields": [
+                {"title": "Zone", "value": alert.zone or "-", "short": True},
+                {"title": "MAC", "value": alert.mac or "-", "short": True},
+            ],
+            "footer": fmt_ts(alert.ts),
+        }
+        payload: dict[str, Any] = {"username": self.username, "attachments": [attachment]}
+        if self.channel:
+            payload["channel"] = self.channel
+        req = urllib.request.Request(  # noqa: S310
+            self.url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout):  # noqa: S310
+            pass
+
+
+class DiscordChannel:
+    _COLORS = {
+        Severity.CRITICAL: 0xDC2626,
+        Severity.HIGH: 0xEF4444,
+        Severity.MEDIUM: 0xF59E0B,
+        Severity.LOW: 0x38BDF8,
+        Severity.INFO: 0x64748B,
+    }
+
+    def __init__(
+        self,
+        url: str,
+        username: str = "AegisSentinel",
+        timeout: float = 10.0,
+    ) -> None:
+        self.url = url
+        self.username = username
+        self.timeout = timeout
+
+    def send(self, alert: Alert) -> None:
+        embed = {
+            "title": f"[{alert.severity.name}] {alert.type.value}",
+            "description": alert.message,
+            "color": self._COLORS.get(alert.severity, 0x38BDF8),
+            "fields": [
+                {"name": "Zone", "value": alert.zone or "-", "inline": True},
+                {"name": "MAC", "value": alert.mac or "-", "inline": True},
+            ],
+            "timestamp": fmt_ts(alert.ts),
+        }
+        payload = {"username": self.username, "embeds": [embed]}
+        req = urllib.request.Request(  # noqa: S310
+            self.url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout):  # noqa: S310
+            pass
+
+
 def _require_str(opts: dict[str, Any], key: str, ctx: str) -> str:
     val = opts.get(key)
     if not isinstance(val, str) or not val.strip():
@@ -262,5 +348,18 @@ def build_channel(cfg: ChannelConfig) -> AlertChannel:
             port=int(opts.get("port", 514)),
             protocol=str(opts.get("protocol", "udp")),
             facility=int(opts.get("facility", 16)),
+        )
+    if ctype == "slack":
+        return SlackChannel(
+            url=_require_str(opts, "url", ctx),
+            channel=str(opts["channel"]) if opts.get("channel") else None,
+            username=str(opts.get("username", "AegisSentinel")),
+            timeout=float(opts.get("timeout", 10.0)),
+        )
+    if ctype == "discord":
+        return DiscordChannel(
+            url=_require_str(opts, "url", ctx),
+            username=str(opts.get("username", "AegisSentinel")),
+            timeout=float(opts.get("timeout", 10.0)),
         )
     raise ConfigError(f"unknown alert channel type {cfg.type!r}")

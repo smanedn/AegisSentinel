@@ -47,6 +47,8 @@ class _SsdpFakeRunner:
             }
         if op == "tcp_probe":
             return {"results": []}
+        if op == "netbios_query":
+            return {"hosts": []}
         raise AssertionError(f"unexpected op {op}")
 
 

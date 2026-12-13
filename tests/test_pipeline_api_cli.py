@@ -69,6 +69,8 @@ class FakeLabRunner:
             return {"hosts": []}
         if op == "ssdp_discover":
             return {"hosts": []}
+        if op == "netbios_query":
+            return {"hosts": []}
         if op == "tcp_probe":
             out = []
             for ip, port in task["targets"]:
