@@ -36,6 +36,7 @@ class Rule:
     hostname_regex: re.Pattern[str] | None = None
     mdns_types: tuple[str, ...] = ()
     mdns_txt_regex: tuple[tuple[str, re.Pattern[str]], ...] = ()
+    ssdp_regex: re.Pattern[str] | None = None
     ports_any: tuple[int, ...] = ()
     ports_all: tuple[int, ...] = ()
     virtual_nic: bool | None = None
@@ -52,6 +53,7 @@ class Rule:
             self.hostname_regex is not None,
             bool(self.mdns_types),
             bool(self.mdns_txt_regex),
+            self.ssdp_regex is not None,
             bool(self.ports_any),
             bool(self.ports_all),
             self.virtual_nic is not None,
@@ -83,7 +85,7 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
     ctx = f"rules[{idx}]"
     allowed = {
         "name", "category", "points", "vendor_regex", "hostname_regex",
-        "mdns_types", "mdns_txt_regex", "ports_any", "ports_all",
+        "mdns_types", "mdns_txt_regex", "ssdp_regex", "ports_any", "ports_all",
         "virtual_nic", "mac_randomized", "is_gateway",
     }
     unknown = set(raw) - allowed
@@ -106,6 +108,11 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
     hostname_re = (
         _compile_regex(raw["hostname_regex"], f"{ctx}.hostname_regex")
         if "hostname_regex" in raw
+        else None
+    )
+    ssdp_re = (
+        _compile_regex(raw["ssdp_regex"], f"{ctx}.ssdp_regex")
+        if "ssdp_regex" in raw
         else None
     )
 
@@ -141,6 +148,7 @@ def _parse_rule(raw: dict[str, Any], idx: int) -> Rule:
         hostname_regex=hostname_re,
         mdns_types=mdns_types,
         mdns_txt_regex=mdns_txt,
+        ssdp_regex=ssdp_re,
         ports_any=ports_any,
         ports_all=ports_all,
         virtual_nic=raw.get("virtual_nic"),
@@ -214,6 +222,12 @@ class Classifier:
         open_ports = {s.port for s in services if s.kind == "tcp" and s.port is not None}
         mdns_svcs = [s for s in services if s.kind == "mdns"]
         mdns_types = {short_type(s.name) for s in mdns_svcs}
+        ssdp_candidates: list[str] = []
+        for s in services:
+            if s.kind == "ssdp":
+                for val in (s.name, s.txt.get("st", ""), s.txt.get("server", ""), s.txt.get("usn", "")):
+                    if val:
+                        ssdp_candidates.append(val)
         candidate_names: list[str] = []
         if device.hostname:
             candidate_names.append(device.hostname)
@@ -229,7 +243,14 @@ class Classifier:
 
         for rule in self.rules:
             matched = _match_rule(
-                rule, device, open_ports, mdns_types, mdns_svcs, candidate_names, is_gateway
+                rule,
+                device,
+                open_ports,
+                mdns_types,
+                mdns_svcs,
+                ssdp_candidates,
+                candidate_names,
+                is_gateway,
             )
             if matched is None:
                 continue
@@ -282,6 +303,7 @@ def _match_rule(
     open_ports: set[int],
     mdns_types: set[str],
     mdns_svcs: list[ServiceRecord],
+    ssdp_candidates: list[str],
     candidate_names: list[str],
     is_gateway: bool,
 ) -> tuple[str, str] | None:
@@ -317,6 +339,12 @@ def _match_rule(
                 return None
             txt_hits.append(matched_val)
         parts.append(("mdns_txt", ";".join(txt_hits)))
+
+    if rule.ssdp_regex is not None:
+        hit_ssdp = next((c for c in ssdp_candidates if rule.ssdp_regex.search(c)), None)
+        if hit_ssdp is None:
+            return None
+        parts.append(("ssdp", hit_ssdp))
 
     if rule.ports_any:
         hits_p = sorted(p for p in rule.ports_any if p in open_ports)

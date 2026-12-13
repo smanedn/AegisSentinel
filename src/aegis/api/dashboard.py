@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
+from aegis.domain import CATEGORIES
+
 LOGO_MARK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 14 80 84" width="38" height="38" role="img" aria-label="AegisSentinel">
   <defs>
     <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -125,8 +129,25 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   .sev-medium { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
   .sev-low, .sev-info { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
   .pass { color: #4ade80; font-weight: 600; }
+  .inconclusive { color: var(--warn); font-weight: 600; }
   .fail { color: #f87171; font-weight: 600; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    max-width: 760px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 20px;
+    display: grid; gap: 14px;
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; }
+  .modal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .field { display: grid; gap: 4px; font-size: 0.82rem; }
+  .field label { color: var(--muted); }
+  .sublist { margin: 0; padding-left: 18px; font-size: 0.83rem; color: var(--text); }
+  .sublist li { margin-bottom: 3px; }
   #toast {
     position: fixed; bottom: 16px; right: 16px;
     background: #1e293b; border: 1px solid var(--accent);
@@ -147,6 +168,8 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   <div class="actions">
     <button class="primary" onclick="triggerScan()">Run Scan</button>
     <button onclick="triggerSegCheck()">Run Segmentation Check</button>
+    <button onclick="window.location='/api/export/devices.csv'">Export CSV</button>
+    <button onclick="window.open('/api/export/report.html', '_blank')">Export Report</button>
     <button onclick="refreshAll()">Refresh</button>
   </div>
 </header>
@@ -208,10 +231,62 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
   </section>
 </main>
 
+<div id="device-modal" class="modal-backdrop" onclick="if (event.target === this) closeInspector()">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="insp-title" style="margin:0">Device Inspector</h2>
+      <button onclick="closeInspector()">Close</button>
+    </div>
+    <div id="insp-meta" class="subtitle mono"></div>
+    <div>
+      <strong style="font-size:0.85rem">Classification Evidence</strong>
+      <ul id="insp-evidence" class="sublist"></ul>
+    </div>
+    <div>
+      <strong style="font-size:0.85rem">Discovered Services (mDNS / SSDP / TCP)</strong>
+      <ul id="insp-services" class="sublist"></ul>
+    </div>
+    <div>
+      <strong style="font-size:0.85rem">Recent Observations</strong>
+      <ul id="insp-obs" class="sublist"></ul>
+    </div>
+    <div class="modal-grid">
+      <div class="field">
+        <label for="insp-status">Status</label>
+        <select id="insp-status">
+          <option value="new">new</option>
+          <option value="approved">approved</option>
+          <option value="rejected">rejected</option>
+          <option value="ignored">ignored</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="insp-category">Category Override</label>
+        <select id="insp-category"></select>
+      </div>
+      <div class="field">
+        <label for="insp-owner">Owner</label>
+        <input id="insp-owner" placeholder="e.g. Network Ops">
+      </div>
+      <div class="field">
+        <label for="insp-notes">Notes</label>
+        <input id="insp-notes" placeholder="Optional notes">
+      </div>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <label style="font-size:0.85rem; display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" id="insp-critical"> Critical asset (alert if unseen)
+      </label>
+      <button class="primary" onclick="saveInspector()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
-let state = { devices: [], alerts: [], seg: null };
+const ALL_CATEGORIES = __CATEGORIES_JSON__;
+let state = { devices: [], alerts: [], seg: null, inspectingMac: null };
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -320,6 +395,10 @@ function renderDevices() {
     tr.appendChild(el("td", "mono", d.last_seen));
 
     const actTd = document.createElement("td");
+    const detBtn = el("button", "small", "Details");
+    detBtn.onclick = () => openInspector(d.mac);
+    actTd.appendChild(detBtn);
+    actTd.appendChild(document.createTextNode(" "));
     ["approved", "rejected", "ignored"].forEach(targetStatus => {
       if (d.status !== targetStatus) {
         const btn = el("button", "small", targetStatus.slice(0, 1).toUpperCase() + targetStatus.slice(1, 3));
@@ -388,7 +467,8 @@ function renderSeg() {
     tr.appendChild(el("td", "", r.expected));
     tr.appendChild(el("td", "", `${r.observed} (${r.verdict})`));
     const resText = r.violation ? "VIOLATION" : (r.verdict === "inconclusive" ? "INCONCLUSIVE" : "PASS");
-    tr.appendChild(el("td", r.violation ? "fail" : "pass", resText));
+    const resCls = r.violation ? "fail" : (r.verdict === "inconclusive" ? "inconclusive" : "pass");
+    tr.appendChild(el("td", resCls, resText));
     tbody.appendChild(tr);
   });
 }
@@ -430,6 +510,82 @@ async function triggerSegCheck() {
   }
 }
 
+async function openInspector(mac) {
+  try {
+    const data = await api(`/api/devices/${encodeURIComponent(mac)}`);
+    const d = data.device;
+    state.inspectingMac = d.mac;
+    document.getElementById("insp-title").textContent = `Device ${d.mac}`;
+    document.getElementById("insp-meta").textContent =
+      `Zone: ${d.last_zone || "-"} | IP: ${d.last_ip || "-"} | Vendor: ${d.vendor || "Unknown"} | ` +
+      `Randomized: ${d.mac_randomized} | First: ${d.first_seen} | Last: ${d.last_seen}`;
+
+    const evList = document.getElementById("insp-evidence");
+    evList.innerHTML = "";
+    (d.evidence || []).forEach(e => {
+      evList.appendChild(el("li", "", `[${e.category}] +${e.points} (${e.rule}: ${e.kind}=${e.value})`));
+    });
+    if (!evList.children.length) evList.appendChild(el("li", "subtitle", "No matching classification rules."));
+
+    const svcList = document.getElementById("insp-services");
+    svcList.innerHTML = "";
+    (data.services || []).forEach(s => {
+      const txtSummary = Object.keys(s.txt || {}).length ? " " + JSON.stringify(s.txt) : "";
+      svcList.appendChild(el("li", "mono", `${s.kind}: ${s.name}${s.port ? ":" + s.port : ""}${txtSummary}`));
+    });
+    if (!svcList.children.length) svcList.appendChild(el("li", "subtitle", "No services recorded."));
+
+    const obsList = document.getElementById("insp-obs");
+    obsList.innerHTML = "";
+    (data.observations || []).slice(0, 8).forEach(o => {
+      obsList.appendChild(el("li", "mono", `${o.ts}  ${o.zone}  ${o.ip}  (${o.source})`));
+    });
+    if (!obsList.children.length) obsList.appendChild(el("li", "subtitle", "No observations."));
+
+    const catSel = document.getElementById("insp-category");
+    catSel.innerHTML = "";
+    const autoOpt = el("option", "", `Auto (${d.category})`);
+    autoOpt.value = "";
+    catSel.appendChild(autoOpt);
+    ALL_CATEGORIES.forEach(c => {
+      const opt = el("option", "", c);
+      opt.value = c;
+      catSel.appendChild(opt);
+    });
+    catSel.value = d.category_override || "";
+    document.getElementById("insp-status").value = d.status;
+    document.getElementById("insp-owner").value = d.owner || "";
+    document.getElementById("insp-notes").value = d.notes || "";
+    document.getElementById("insp-critical").checked = Boolean(d.critical);
+    document.getElementById("device-modal").classList.add("open");
+  } catch (err) {
+    toast("Inspector error: " + err.message);
+  }
+}
+
+function closeInspector() {
+  document.getElementById("device-modal").classList.remove("open");
+  state.inspectingMac = null;
+}
+
+async function saveInspector() {
+  if (!state.inspectingMac) return;
+  const catVal = document.getElementById("insp-category").value;
+  await api(`/api/devices/${encodeURIComponent(state.inspectingMac)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      status: document.getElementById("insp-status").value,
+      category_override: catVal || null,
+      owner: document.getElementById("insp-owner").value.trim() || null,
+      notes: document.getElementById("insp-notes").value.trim() || null,
+      critical: document.getElementById("insp-critical").checked,
+    }),
+  });
+  toast(`Saved ${state.inspectingMac}`);
+  closeInspector();
+  refreshAll();
+}
+
 refreshAll();
 </script>
 </body>
@@ -438,4 +594,8 @@ refreshAll();
 
 
 def render_dashboard() -> str:
-    return _DASHBOARD_HTML.replace("__LOGO_MARK__", LOGO_MARK_SVG)
+    return (
+        _DASHBOARD_HTML
+        .replace("__LOGO_MARK__", LOGO_MARK_SVG)
+        .replace("__CATEGORIES_JSON__", json.dumps(sorted(CATEGORIES)))
+    )

@@ -53,6 +53,7 @@ class Source(str, Enum):
     ARP_ACTIVE = "arp_active"
     ARP_PASSIVE = "arp_passive"
     MDNS = "mdns"
+    SSDP = "ssdp"
     TCP = "tcp"
 
 

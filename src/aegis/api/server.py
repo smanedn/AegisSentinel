@@ -18,7 +18,10 @@ from aegis.api.dashboard import LOGO_MARK_SVG, render_dashboard
 from aegis.config import ConfigError
 from aegis.domain import CATEGORIES, DeviceStatus, fmt_ts
 from aegis.enrichment.mac import InvalidMac, normalize_mac
+from aegis.export import export_devices_csv, render_html_report, render_prometheus_metrics
+from aegis.healthcheck import run_healthcheck
 from aegis.pipeline import Pipeline
+from aegis.segmentation.checker import check_placement
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +67,23 @@ class _RequestHandler(BaseHTTPRequestHandler):
         body = html.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_text(
+        self,
+        status: int,
+        text: str,
+        content_type: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        body = text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for k, v in (headers or {}).items():
@@ -118,6 +138,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/health":
+            full = query.get("full", ["0"])[0].lower() in ("1", "true", "yes")
+            if full:
+                if self._check_auth(query, allow_query_token=False) is not None:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+                    return
+                healthy, items = run_healthcheck(self.server.pipeline.config.source_path)
+                self._send_json(
+                    HTTPStatus.OK if healthy else HTTPStatus.SERVICE_UNAVAILABLE,
+                    {
+                        "status": "ok" if healthy else "unhealthy",
+                        "healthy": healthy,
+                        "checks": [i.to_dict() for i in items],
+                    },
+                )
+                return
             self._send_json(HTTPStatus.OK, {"status": "ok"})
             return
 
@@ -206,13 +241,37 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 }
                 for s in store.services_for(mac)
             ]
-            self._send_json(HTTPStatus.OK, {"device": dev.to_dict(), "services": svcs})
+            obs = [
+                {
+                    "ip": o.ip,
+                    "zone": o.zone,
+                    "vlan": o.vlan,
+                    "source": o.source.value,
+                    "ts": fmt_ts(o.ts),
+                }
+                for o in store.observations_for(mac, limit=20)
+            ]
+            self._send_json(
+                HTTPStatus.OK,
+                {"device": dev.to_dict(), "services": svcs, "observations": obs},
+            )
             return
 
         if path == "/api/alerts":
             unacked = query.get("unacked", ["false"])[0].lower() in ("1", "true", "yes")
-            limit = min(500, max(1, int(query.get("limit", ["100"])[0])))
-            mac_filter = query.get("mac", [None])[0]
+            try:
+                limit = min(500, max(1, int(query.get("limit", ["100"])[0])))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid limit"})
+                return
+            raw_mac = query.get("mac", [None])[0]
+            mac_filter: str | None = None
+            if raw_mac:
+                try:
+                    mac_filter = normalize_mac(raw_mac)
+                except InvalidMac:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"invalid MAC {raw_mac!r}"})
+                    return
             alerts = store.list_alerts(unacknowledged_only=unacked, limit=limit, mac=mac_filter)
             self._send_json(HTTPStatus.OK, {"alerts": [a.to_dict() for a in alerts]})
             return
@@ -236,6 +295,31 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     },
                     "results": [r.to_dict() for r in results],
                 },
+            )
+            return
+
+        if path == "/api/export/devices.csv":
+            self._send_text(
+                HTTPStatus.OK,
+                export_devices_csv(store),
+                "text/csv; charset=utf-8",
+                headers={"Content-Disposition": 'attachment; filename="aegis-devices.csv"'},
+            )
+            return
+
+        if path == "/api/export/report.html":
+            self._send_html(
+                HTTPStatus.OK,
+                render_html_report(store),
+                headers={"Content-Disposition": 'attachment; filename="aegis-report.html"'},
+            )
+            return
+
+        if path == "/api/metrics":
+            self._send_text(
+                HTTPStatus.OK,
+                render_prometheus_metrics(store),
+                "text/plain; version=0.0.4; charset=utf-8",
             )
             return
 
@@ -291,6 +375,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             dev.critical = bool(body["critical"])
 
         store.save_device(dev)
+        if "category_override" in body and self.server.pipeline.policy is not None:
+            zones_map = {z.name: z for z in self.server.pipeline.config.zones}
+            placement_alerts = check_placement([dev], self.server.pipeline.policy, zones_map)
+            if placement_alerts:
+                self.server.pipeline.dispatcher.emit_many(placement_alerts)
         self._send_json(HTTPStatus.OK, {"device": dev.to_dict()})
 
     def do_POST(self) -> None:

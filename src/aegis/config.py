@@ -65,6 +65,7 @@ class ScanConfig:
     port_concurrency: int = 64
     probe_max_age: float = 86400.0
     mdns_timeout: float = 4.0
+    ssdp_timeout: float = 2.0
     passive_dedup_seconds: float = 60.0
 
 

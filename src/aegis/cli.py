@@ -25,6 +25,15 @@ from aegis.domain import CATEGORIES, DeviceStatus, category_matches, fmt_ts
 from aegis.enrichment.mac import InvalidMac, is_randomized, normalize_mac, virtual_nic_kind
 from aegis.enrichment.oui import OuiDatabase
 from aegis.enrichment.oui_update import update_oui
+from aegis.export import (
+    export_alerts_csv,
+    export_alerts_json,
+    export_devices_csv,
+    export_devices_json,
+    render_html_report,
+    render_prometheus_metrics,
+)
+from aegis.healthcheck import run_healthcheck
 from aegis.logging_setup import configure_logging
 from aegis.pipeline import Pipeline
 from aegis.runner import ZoneRunner
@@ -378,6 +387,40 @@ def _cmd_oui(args: argparse.Namespace, cfg: AppConfig | None) -> int:
     return 0
 
 
+def _cmd_export(args: argparse.Namespace, cfg: AppConfig) -> int:
+    store = Store(cfg.database)
+    try:
+        kind = args.export_kind
+        fmt = args.format
+        if kind == "devices":
+            content = export_devices_csv(store) if fmt == "csv" else export_devices_json(store)
+        elif kind == "alerts":
+            content = (
+                export_alerts_csv(store, unacked_only=args.unacked)
+                if fmt == "csv"
+                else export_alerts_json(store, unacked_only=args.unacked)
+            )
+        elif kind == "report":
+            content = render_html_report(store)
+        elif kind == "metrics":
+            content = render_prometheus_metrics(store)
+        else:
+            raise ValueError(f"unsupported export kind {kind!r}")
+    finally:
+        store.close()
+
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(content, encoding="utf-8")
+        print(f"Exported {kind} to {out_path}")
+    else:
+        sys.stdout.write(content)
+        if not content.endswith("\n"):
+            sys.stdout.write("\n")
+    return 0
+
+
 def _cmd_run(args: argparse.Namespace, cfg: AppConfig) -> int:
     store, pipeline = _open_pipeline(cfg)
     api: ApiServer | None = None
@@ -489,6 +532,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_oui_l.add_argument("mac")
     oui_sub.add_parser("update", help="Download latest IEEE OUI CSV registries")
 
+    # export
+    p_exp = sub.add_parser("export", help="Export inventory, alerts, HTML report, or Prometheus metrics")
+    p_exp.add_argument("export_kind", choices=["devices", "alerts", "report", "metrics"])
+    p_exp.add_argument("--format", choices=["json", "csv"], default="json")
+    p_exp.add_argument("--unacked", action="store_true", help="Only unacknowledged alerts")
+    p_exp.add_argument("-o", "--output", help="Write output to file instead of stdout")
+
+    # healthcheck
+    p_hc = sub.add_parser("healthcheck", help="Run self-diagnostic healthcheck")
+    p_hc.add_argument("--json", action="store_true", help="Output JSON")
+
     # run
     p_run = sub.add_parser("run", help="Run the continuous sensor daemon (scheduler + API)")
     p_run.add_argument("--no-api", action="store_true")
@@ -502,12 +556,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        # `oui lookup` works even without an aegis.toml file.
+        # `oui lookup` and `healthcheck` work even without an aegis.toml file.
         if args.command == "oui" and args.oui_action == "lookup":
             cfg: AppConfig | None = None
             if args.config:
                 cfg = load_config(args.config)
             return _cmd_oui(args, cfg)
+
+        if args.command == "healthcheck":
+            healthy, items = run_healthcheck(args.config)
+            if args.json:
+                print(
+                    json.dumps(
+                        {"healthy": healthy, "checks": [i.to_dict() for i in items]},
+                        indent=2,
+                    )
+                )
+            else:
+                for item in items:
+                    print(f"[{item.status.upper():<4}] {item.name:<22} {item.detail}")
+                print(f"\nOverall status: {'HEALTHY' if healthy else 'UNHEALTHY'}")
+            return 0 if healthy else 1
 
         cfg = load_config(args.config)
         configure_logging(cfg.log_level, cfg.log_format)
@@ -524,6 +593,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_seg(args, cfg)
         if args.command == "oui":
             return _cmd_oui(args, cfg)
+        if args.command == "export":
+            return _cmd_export(args, cfg)
         if args.command == "run":
             return _cmd_run(args, cfg)
     except (ConfigError, PolicyError, InvalidMac, ValueError) as exc:

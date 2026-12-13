@@ -56,6 +56,16 @@ def _op_mdns_browse(task: dict[str, Any]) -> dict[str, Any]:
     return {"hosts": [h.to_dict() for h in hosts]}
 
 
+def _op_ssdp_discover(task: dict[str, Any]) -> dict[str, Any]:
+    from aegis.discovery.ssdp import ssdp_discover
+
+    interface_ip = task.get("interface_ip")
+    if interface_ip is None and task.get("interface"):
+        interface_ip = netif.interface_ipv4(task["interface"])
+    hosts = ssdp_discover(timeout=float(task.get("timeout", 2.0)), interface_ip=interface_ip)
+    return {"hosts": [h.to_dict() for h in hosts]}
+
+
 def _op_tcp_probe(task: dict[str, Any]) -> dict[str, Any]:
     from aegis.discovery.portprobe import probe_tcp_sync
 
@@ -83,6 +93,7 @@ OPERATIONS = {
     "info": _op_info,
     "arp_scan": _op_arp_scan,
     "mdns_browse": _op_mdns_browse,
+    "ssdp_discover": _op_ssdp_discover,
     "tcp_probe": _op_tcp_probe,
     "icmp_probe": _op_icmp_probe,
 }

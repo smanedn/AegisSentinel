@@ -62,6 +62,7 @@ ARP and mDNS are Layer-2 broadcast/multicast protocols that do not cross VLAN bo
   - Active rate-limited ARP sweeps (`AF_PACKET` raw sockets on Linux, optional Scapy fallback).
   - Continuous passive ARP sniffing to catch transient hosts and ARP anomalies between sweeps.
   - Ephemeral-port legacy-unicast mDNS / DNS-SD browsing (`_services._dns-sd._udp.local` + common service types) without conflicting with `avahi-daemon`.
+  - SSDP / UPnP `M-SEARCH` discovery (`239.255.255.250:1900`) to fingerprint routers, NAS units, IP cameras, printers, and media renderers.
   - Lightweight asynchronous TCP `connect()` probing (no raw SYN scanning).
 - **Enrichment & Explainable Classification**:
   - Longest-prefix IEEE OUI lookup (`MA-S /36` > `MA-M /28` > `MA-L /24`) with a bundled seed and `aegis oui update`.
@@ -144,6 +145,7 @@ To test AegisSentinel on Windows without installing extra dependencies or Npcap,
 1. **Demo Mode (Recommended first test)**: Runs a simulated multi-VLAN network (Hikvision & Dahua cameras, Synology NAS, MikroTik router, Dell workstation, randomized-MAC guest phone, a misplaced IoT camera on the servers VLAN, and an IoT-to-NAS firewall leak) and opens the live Web Dashboard at `http://127.0.0.1:8088/`.
 2. **Live Local LAN Scan + Web Dashboard**: Automatically detects your active Windows IPv4 subnet via `route print -4`, warms the OS ARP cache, reads `arp -a`, runs mDNS and TCP port probing (no Npcap or admin required), and opens the live Web Dashboard.
 3. **Run Automated Unit Tests**: Runs the full standard-library test suite in the console.
+4. **Run System Healthcheck**: Verifies Python runtime, module imports, OUI seed, rules, example configs, SQLite integrity, mocked E2E pipeline, and HTML XSS escaping.
 
 You can also invoke the launcher directly with flags, for example:
 
@@ -187,6 +189,8 @@ aegis [-c CONFIG] seg status
 aegis [-c CONFIG] seg setup|teardown [--dry-run]
 aegis oui lookup <MAC>
 aegis [-c CONFIG] oui update
+aegis [-c CONFIG] export {devices|alerts|report|metrics} [--format json|csv] [--unacked] [-o FILE]
+aegis [-c CONFIG] healthcheck [--json]
 aegis [-c CONFIG] run [--no-api] [--no-passive]
 ```
 
@@ -201,16 +205,19 @@ When `api.token` is set (required when binding to a non-loopback address unless 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | Embedded single-page web dashboard |
-| `GET` | `/api/health` | Unauthenticated liveness check (`{"status": "ok"}`) |
+| `GET` | `/api/health` | Unauthenticated liveness check (`?full=1` runs full authenticated diagnostics) |
 | `GET` | `/api/summary` | Device, alert, and latest segmentation counters |
 | `GET` | `/api/devices` | List devices (optional `?zone=`, `?status=`) |
-| `GET` | `/api/devices/{mac}` | Device details and discovered mDNS/TCP services |
+| `GET` | `/api/devices/{mac}` | Device details, services, and recent observations |
 | `PATCH` | `/api/devices/{mac}` | Update `status`, `category_override`, `owner`, `notes`, `critical` |
 | `GET` | `/api/alerts` | List alerts (`?unacked=true`, `?mac=`, `?limit=`) |
 | `POST` | `/api/alerts/{id}/ack` | Acknowledge an alert |
 | `POST` | `/api/scan` | Trigger an immediate discovery scan |
 | `GET` | `/api/segmentation/latest` | Latest `SegRun` and per-probe `SegResult` rows |
 | `POST` | `/api/segmentation/check` | Trigger an immediate segmentation verification run |
+| `GET` | `/api/export/devices.csv` | Download device inventory as CSV |
+| `GET` | `/api/export/report.html` | Download standalone offline HTML security audit report |
+| `GET` | `/api/metrics` | Prometheus text exposition metrics |
 
 ---
 

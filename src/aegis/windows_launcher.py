@@ -16,6 +16,7 @@ from aegis.config import AlertingConfig, ApiConfig, AppConfig, ScanConfig, ZoneC
 from aegis.db import Store
 from aegis.discovery.netif import detect_local_network
 from aegis.domain import DeviceStatus, fmt_ts
+from aegis.healthcheck import run_healthcheck
 from aegis.logging_setup import configure_logging
 from aegis.pipeline import Pipeline
 from aegis.segmentation import SegmentationPolicy, load_policy, parse_policy
@@ -169,6 +170,36 @@ class DemoLabRunner:
             return {"replies": self._ARP_BY_ZONE.get(zone.name, [])}
         if op == "mdns_browse":
             return {"hosts": self._MDNS_BY_ZONE.get(zone.name, [])}
+        if op == "ssdp_discover":
+            if zone.name == "trusted":
+                return {
+                    "hosts": [
+                        {
+                            "ip": "192.168.10.1",
+                            "services": [
+                                {
+                                    "st": "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+                                    "server": "MikroTik RouterOS UPnP/1.0",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            if zone.name == "servers":
+                return {
+                    "hosts": [
+                        {
+                            "ip": "192.168.20.10",
+                            "services": [
+                                {
+                                    "st": "upnp:rootdevice",
+                                    "server": "Synology/DSM UPnP/1.0",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            return {"hosts": []}
         if op == "tcp_probe":
             results: list[dict[str, Any]] = []
             for ip, port in task["targets"]:
@@ -360,15 +391,18 @@ def _run_interactive_menu(detected: tuple[str, ipaddress.IPv4Network, str | None
     print("  [2] Live Local LAN Scan + Web Dashboard")
     print("      Scans your active Windows network (ARP cache + mDNS + TCP)")
     print("  [3] Run Automated Unit Tests")
+    print("  [4] Run System Healthcheck")
     print()
-    choice = input("Select an option [1/2/3] (default 1): ").strip()
-    mapping = {"": "demo", "1": "demo", "2": "live", "3": "tests"}
+    choice = input("Select an option [1/2/3/4] (default 1): ").strip()
+    mapping = {"": "demo", "1": "demo", "2": "live", "3": "tests", "4": "healthcheck"}
     return mapping.get(choice, "demo")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="AegisSentinel Windows Quick Launcher")
-    ap.add_argument("--mode", choices=["demo", "live", "tests"], help="Run mode")
+    ap.add_argument(
+        "--mode", choices=["demo", "live", "tests", "healthcheck"], help="Run mode"
+    )
     ap.add_argument("--port", type=int, default=8088, help="Dashboard HTTP port")
     ap.add_argument("--db", default=None, help="SQLite database path (or ':memory:')")
     ap.add_argument("--no-browser", action="store_true", help="Do not open web browser")
@@ -383,6 +417,14 @@ def main(argv: list[str] | None = None) -> int:
         suite = unittest.defaultTestLoader.discover("tests")
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         return 0 if result.wasSuccessful() else 1
+
+    if mode == "healthcheck":
+        healthy, items = run_healthcheck()
+        print()
+        for item in items:
+            print(f"  [{item.status.upper():<4}] {item.name:<22} {item.detail}")
+        print(f"\n  Overall status: {'HEALTHY' if healthy else 'UNHEALTHY'}")
+        return 0 if healthy else 1
 
     if args.db is not None:
         db_path: str | Path = args.db

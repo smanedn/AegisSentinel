@@ -15,6 +15,7 @@ from aegis.detection.arp_anomaly import ArpAnomalyDetector
 from aegis.detection.rogue import RogueDetector
 from aegis.discovery.packets import ARP_REPLY, ARP_REQUEST, ArpPacket, ZERO_IP, ZERO_MAC
 from aegis.discovery.portprobe import PortState
+from aegis.discovery.ssdp import short_ssdp_type
 from aegis.domain import (
     Alert,
     Device,
@@ -242,6 +243,48 @@ class Pipeline:
                 if not device.hostname and svc.hostname:
                     device.hostname = svc.hostname
             self.store.save_device(device)
+            updated_macs.add(mac)
+
+        # 1b. SSDP / UPnP discovery
+        try:
+            ssdp_resp = self.runner.run(
+                zone,
+                {
+                    "op": "ssdp_discover",
+                    "interface": zone.interface,
+                    "timeout": self.config.scan.ssdp_timeout,
+                },
+            )
+        except RunnerError as exc:
+            log.warning("SSDP discovery failed for zone %s: %s", zone.name, exc)
+            ssdp_resp = {"hosts": []}
+
+        for host in ssdp_resp.get("hosts", []):
+            ip = str(host.get("ip") or "")
+            if not ip:
+                continue
+            mac = self.store.mac_for_ip(zone.name, ip)
+            if mac is None:
+                continue
+            for svc_raw in host.get("services", []):
+                st = str(svc_raw.get("st") or "")
+                if not st:
+                    continue
+                txt = {
+                    k: str(v)
+                    for k, v in (
+                        ("st", st),
+                        ("usn", svc_raw.get("usn")),
+                        ("server", svc_raw.get("server")),
+                        ("location", svc_raw.get("location")),
+                    )
+                    if v
+                }
+                self.store.upsert_service(
+                    mac,
+                    ServiceRecord(kind="ssdp", name=short_ssdp_type(st), txt=txt),
+                    ts,
+                )
             updated_macs.add(mac)
 
         # 2. TCP connect probe on active devices needing probing

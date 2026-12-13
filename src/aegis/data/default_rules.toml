@@ -294,3 +294,35 @@ name = "workstation-hostname"
 category = "client.workstation"
 points = 45
 hostname_regex = "^(desktop-|laptop-|macbook|imac|thinkpad|workstation|pc-)"
+
+# --- SSDP / UPnP rules -------------------------------------------------------
+
+[[rules]]
+name = "router-ssdp-igd"
+category = "infra.router"
+points = 60
+ssdp_regex = "(InternetGatewayDevice|WANIPConnection|WANPPPConnection)"
+
+[[rules]]
+name = "nas-ssdp-server"
+category = "server.nas"
+points = 55
+ssdp_regex = "(synology|qnap|asustor|truenas|readynas)"
+
+[[rules]]
+name = "media-ssdp-dlna"
+category = "iot.media"
+points = 45
+ssdp_regex = "(MediaRenderer|AVTransport|RenderingControl|roku|sonos|dlna)"
+
+[[rules]]
+name = "camera-ssdp"
+category = "iot.camera"
+points = 55
+ssdp_regex = "(hikvision|dahua|reolink|onvif|ipcamera|DigitalSecurityCamera)"
+
+[[rules]]
+name = "printer-ssdp"
+category = "printer"
+points = 50
+ssdp_regex = "(upnp:device:Printer|upnp:device:Scanner|PrinterBasic)"

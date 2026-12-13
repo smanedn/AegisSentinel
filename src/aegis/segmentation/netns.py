@@ -93,7 +93,7 @@ def setup_zone(
     step([ip_binary, "netns", "exec", zone.netns, ip_binary, "link", "set", zone.interface, "up"])
 
     if zone.probe_ip == "dhcp":
-        step(["dhclient", "-1", "-q", zone.interface] if False else [
+        step([
             ip_binary, "netns", "exec", zone.netns, "dhclient", "-1", "-q", zone.interface
         ])
     elif zone.probe_ip:
@@ -120,13 +120,27 @@ def teardown_zone(
 ) -> list[list[str]]:
     if not zone.netns:
         return []
-    cmd = [ip_binary, "netns", "delete", zone.netns]
-    if not dry_run:
-        probe = executor([ip_binary, "netns", "exec", zone.netns, "true"])
-        if probe.returncode != 0:
-            return []
-        _run_cmd(cmd, executor, dry_run=False)
-    return [cmd]
+    cmds: list[list[str]] = []
+    move_cmd = [
+        ip_binary, "netns", "exec", zone.netns, ip_binary, "link", "set", zone.interface,
+        "netns", "1",
+    ]
+    del_cmd = [ip_binary, "netns", "delete", zone.netns]
+    if dry_run:
+        if zone.vlan is None:
+            cmds.append(move_cmd)
+        cmds.append(del_cmd)
+        return cmds
+
+    probe = executor([ip_binary, "netns", "exec", zone.netns, "true"])
+    if probe.returncode != 0:
+        return []
+    if zone.vlan is None:
+        cmds.append(move_cmd)
+        _run_cmd(move_cmd, executor, dry_run=False, check=False)
+    cmds.append(del_cmd)
+    _run_cmd(del_cmd, executor, dry_run=False)
+    return cmds
 
 
 def setup_all(
